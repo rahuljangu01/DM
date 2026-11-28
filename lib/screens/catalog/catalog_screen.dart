@@ -13,7 +13,7 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/inventory_item.dart';
 import '../../repositories/inventory_repository.dart';
-import '../../services/cloudinary_service.dart';
+import '../../services/firebase_storage_service.dart';
 import '../../services/firebase_sync_service.dart';
 import '../inventory/add_edit_item_screen.dart';
 import '../../widgets/compact_fab.dart';
@@ -347,8 +347,8 @@ class _CatalogScreenState extends State<CatalogScreen> with SingleTickerProvider
       await _repo.updateItemImage(item.id!, savedFile.path, imageBase64: b64);
       _loadItems();
 
-      // Background upload to Cloudinary & push to Firebase
-      CloudinaryService().uploadImageFile(savedFile, tag: 'catalog_item').then((res) async {
+      // Background upload to Firebase Storage & push to Firebase
+      FirebaseStorageService().uploadImageFile(savedFile, folder: 'catalog', customName: 'catalog_${item.id}').then((res) async {
         if (res.success && res.url != null) {
           await _repo.updateItemImage(item.id!, savedFile.path, imageBase64: b64, imageUrl: res.url);
           try {

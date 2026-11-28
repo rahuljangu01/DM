@@ -6,7 +6,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/database/database_tables.dart';
 import '../../core/localization/language_provider.dart';
-import '../../services/cloudinary_service.dart';
+import '../../services/firebase_storage_service.dart';
 import '../../services/firebase_sync_service.dart';
 
 class FirebaseSyncScreen extends StatefulWidget {
@@ -18,15 +18,14 @@ class FirebaseSyncScreen extends StatefulWidget {
 
 class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
   final FirebaseSyncService _syncService = FirebaseSyncService();
-  final CloudinaryService _cloudinaryService = CloudinaryService();
+  final FirebaseStorageService _storageService = FirebaseStorageService();
   final TextEditingController _projectIdController = TextEditingController();
-  final TextEditingController _cloudinaryCloudNameController = TextEditingController();
-  final TextEditingController _cloudinaryPresetController = TextEditingController();
+  final TextEditingController _storageBucketController = TextEditingController();
 
   bool _isLoading = true;
   bool _isSyncing = false;
-  bool _isTestingCloudinary = false;
-  String? _cloudinaryTestResult;
+  bool _isTestingStorage = false;
+  String? _storageTestResult;
   bool _autoSyncEnabled = true;
   String? _lastSyncTime;
 
@@ -47,8 +46,7 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
   @override
   void dispose() {
     _projectIdController.dispose();
-    _cloudinaryCloudNameController.dispose();
-    _cloudinaryPresetController.dispose();
+    _storageBucketController.dispose();
     super.dispose();
   }
 
@@ -58,12 +56,12 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
     final projectId = await _syncService.getProjectId();
     final autoSync = await _syncService.isAutoSyncEnabled();
     final lastSync = await _syncService.getLastSyncTime();
-    final cloudName = await _cloudinaryService.getCloudName();
-    final preset = await _cloudinaryService.getUploadPreset();
+    final bucket = await _storageService.getStorageBucket();
 
     final db = await DatabaseHelper.instance.database;
     final bills = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableDocuments};');
-    final photos = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableDocuments} WHERE (image_path IS NOT NULL AND image_path != "") OR (image_base64 IS NOT NULL AND image_base64 != "") OR (image_url IS NOT NULL AND image_url != "");');
+    final photos = await db.rawQuery(
+        'SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableDocuments} WHERE (image_path IS NOT NULL AND image_path != "") OR (image_base64 IS NOT NULL AND image_base64 != "") OR (image_url IS NOT NULL AND image_url != "");');
     final txs = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableTransactions};');
     final catalog = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableInventoryItems};');
     final parties = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableParties};');
@@ -73,8 +71,7 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
     if (mounted) {
       setState(() {
         _projectIdController.text = projectId;
-        _cloudinaryCloudNameController.text = cloudName;
-        _cloudinaryPresetController.text = preset;
+        _storageBucketController.text = bucket;
         _autoSyncEnabled = autoSync;
         _lastSyncTime = lastSync;
         _localBillsCount = (bills.first['cnt'] as int?) ?? 0;
@@ -110,8 +107,8 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
             Expanded(
               child: Text(
                 lang.tr(
-                  en: 'Cloud Sync Complete! All bills & catalog secured.',
-                  hi: 'क्लाउड सिंक पूरा हुआ! सभी बिल व कैटलॉग सुरक्षित हैं।',
+                  en: 'Cloud Sync Complete! All bills, challans & vault secured.',
+                  hi: 'क्लाउड सिंक पूरा हुआ! सभी चालान, पर्ची फोटो व डेटा सुरक्षित हैं।',
                 ),
               ),
             ),
@@ -124,9 +121,16 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
 
   Future<void> _saveConfig(LanguageProvider lang) async {
     HapticFeedback.lightImpact();
+    final projectId = _projectIdController.text.trim();
+    final bucket = _storageBucketController.text.trim();
+
     await _syncService.saveSettings(
-      projectId: _projectIdController.text.trim(),
+      projectId: projectId,
       autoSync: _autoSyncEnabled,
+    );
+    await _storageService.saveConfig(
+      projectId: projectId,
+      storageBucket: bucket,
     );
 
     if (!mounted) return;
@@ -138,30 +142,14 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
     );
   }
 
-  Future<void> _saveCloudinaryConfig(LanguageProvider lang) async {
-    HapticFeedback.lightImpact();
-    await _cloudinaryService.saveConfig(
-      cloudName: _cloudinaryCloudNameController.text.trim(),
-      uploadPreset: _cloudinaryPresetController.text.trim(),
-    );
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(lang.tr(en: 'Cloudinary configuration saved!', hi: 'Cloudinary सेटिंग्स सफलतापूर्वक सेव हो गईं!')),
-        backgroundColor: const Color(0xFF0F172A),
-      ),
-    );
-  }
-
-  Future<void> _testCloudinaryConnection(LanguageProvider lang) async {
+  Future<void> _testFirebaseStorageConnection(LanguageProvider lang) async {
     HapticFeedback.mediumImpact();
     setState(() {
-      _isTestingCloudinary = true;
-      _cloudinaryTestResult = null;
+      _isTestingStorage = true;
+      _storageTestResult = null;
     });
 
-    // 1x1 transparent PNG pixel bytes for connection test
+    // 1x1 test image bytes for testing Firebase Storage upload
     final testPixelBytes = Uint8List.fromList([
       0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
       0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
@@ -171,19 +159,19 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
       0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     ]);
 
-    final res = await _cloudinaryService.uploadBytes(
+    final res = await _storageService.uploadBytes(
       testPixelBytes,
-      filename: 'connection_test.png',
-      tag: 'test_connection',
+      folder: 'challan_slips',
+      filename: 'connection_test_${DateTime.now().millisecondsSinceEpoch}.png',
     );
 
     if (!mounted) return;
     setState(() {
-      _isTestingCloudinary = false;
+      _isTestingStorage = false;
       if (res.success && res.url != null) {
-        _cloudinaryTestResult = res.url;
+        _storageTestResult = res.url;
       } else {
-        _cloudinaryTestResult = 'ERR: ${res.errorMessage ?? "Upload failed"}';
+        _storageTestResult = 'ERR: ${res.errorMessage ?? "Upload failed"}';
       }
     });
 
@@ -192,8 +180,8 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(lang.tr(
-            en: '✅ Cloudinary connection active! Photos will upload directly to cloud.',
-            hi: '✅ Cloudinary कनेक्शन 100% चालू है! फोटो सीधे क्लाउड लिंक में सेव होंगी।',
+            en: '✅ Firebase Storage & Challan Vault active! Photos secured.',
+            hi: '✅ Firebase स्टोरेज व चालान वॉल्ट सक्रिय है! फोटो सुरक्षित हैं।',
           )),
           backgroundColor: const Color(0xFF15803D),
         ),
@@ -203,8 +191,8 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(lang.tr(
-            en: '❌ Cloudinary test failed: ${res.errorMessage}',
-            hi: '❌ Cloudinary टेस्ट फ़ेल: ${res.errorMessage}',
+            en: '❌ Storage test failed: ${res.errorMessage}',
+            hi: '❌ स्टोरेज टेस्ट विफल: ${res.errorMessage}',
           )),
           backgroundColor: Colors.red,
         ),
@@ -276,7 +264,10 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
                       ? Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0F172A))),
+                            const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0F172A))),
                             const SizedBox(width: 10),
                             Text(
                               lang.tr(en: 'Syncing data to cloud...', hi: 'क्लाउड में डेटा भेजा जा रहा है...'),
@@ -304,8 +295,8 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
 
                 const SizedBox(height: 16),
 
-                // 5. Cloudinary Image Storage Card
-                _buildCloudinaryCard(lang),
+                // 5. Firebase Storage & Challan Slips Vault Card
+                _buildFirebaseStorageVaultCard(lang),
 
                 const SizedBox(height: 16),
 
@@ -428,19 +419,29 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
       children: [
         Row(
           children: [
-            Expanded(child: _buildMetricTile(lang.tr(en: 'Parties', hi: 'पार्टी'), _localPartiesCount, Icons.people_alt_rounded, const Color(0xFFD97706))),
+            Expanded(
+                child: _buildMetricTile(
+                    lang.tr(en: 'Parties', hi: 'पार्टी'), _localPartiesCount, Icons.people_alt_rounded, const Color(0xFFD97706))),
             const SizedBox(width: 8),
-            Expanded(child: _buildMetricTile(lang.tr(en: 'Bills & Challans', hi: 'चालान व बिल'), _localBillsCount, Icons.receipt_long_rounded, const Color(0xFF1E3A8A))),
+            Expanded(
+                child: _buildMetricTile(lang.tr(en: 'Bills & Challans', hi: 'चालान व बिल'), _localBillsCount,
+                    Icons.receipt_long_rounded, const Color(0xFF1E3A8A))),
             const SizedBox(width: 8),
-            Expanded(child: _buildMetricTile(lang.tr(en: 'Slip Photos 📷', hi: 'पर्ची फोटो 📷'), _localPhotosCount, Icons.photo_camera_rounded, const Color(0xFFB45309))),
+            Expanded(
+                child: _buildMetricTile(lang.tr(en: 'Challan Slips 📷', hi: 'पर्ची फोटो 📷'), _localPhotosCount,
+                    Icons.photo_camera_rounded, const Color(0xFFB45309))),
           ],
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            Expanded(child: _buildMetricTile(lang.tr(en: 'Payments', hi: 'लेन-देन'), _localTxsCount, Icons.currency_rupee_rounded, const Color(0xFF10B981))),
+            Expanded(
+                child: _buildMetricTile(
+                    lang.tr(en: 'Payments', hi: 'लेन-देन'), _localTxsCount, Icons.currency_rupee_rounded, const Color(0xFF10B981))),
             const SizedBox(width: 8),
-            Expanded(child: _buildMetricTile(lang.tr(en: 'Catalog', hi: 'लेस स्टॉक'), _localCatalogCount, Icons.photo_library_rounded, const Color(0xFF8B5CF6))),
+            Expanded(
+                child: _buildMetricTile(
+                    lang.tr(en: 'Catalog', hi: 'लेस स्टॉक'), _localCatalogCount, Icons.photo_library_rounded, const Color(0xFF8B5CF6))),
             const SizedBox(width: 8),
             Expanded(
               child: _buildMetricTile(
@@ -454,111 +455,6 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
           ],
         ),
       ],
-    );
-  }
-
-  Widget _buildLiveCloudViewerCard(LanguageProvider lang) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.5)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFD4AF37).withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.public_rounded, color: Color(0xFFFDE047), size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      lang.tr(en: 'Live Online Cloud Database', hi: 'लाइव ऑनलाइन क्लाउड डेटाबेस'),
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                    ),
-                    Text(
-                      lang.tr(
-                        en: 'View all bills, parties & items live in any browser',
-                        hi: 'किसी भी ब्राउज़र (Chrome/Mobile) में लाइव डेटा देखें',
-                      ),
-                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final uri = Uri.parse(FirebaseSyncService.liveCloudViewerUrl);
-                    try {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    } catch (_) {}
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                  label: Text(
-                    lang.tr(en: 'Open in Browser', hi: 'ब्राउज़र में खोलें'),
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0F172A),
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Clipboard.setData(const ClipboardData(text: FirebaseSyncService.liveCloudViewerUrl));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        lang.tr(en: 'Cloud Database link copied!', hi: 'क्लाउड डेटाबेस लिंक कॉपी हो गया!'),
-                      ),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.copy_rounded, size: 15),
-                label: Text(
-                  lang.tr(en: 'Copy Link', hi: 'लिंक कॉपी करें'),
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF0F172A),
-                  side: const BorderSide(color: Color(0xFFCBD5E1)),
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -599,6 +495,317 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
     );
   }
 
+  Widget _buildLiveCloudViewerCard(LanguageProvider lang) {
+    final projectId = _projectIdController.text.trim().isEmpty ? 'dm-lace-surat' : _projectIdController.text.trim();
+    final liveDbUrl = FirebaseSyncService.getLiveFirebaseDatabaseUrl(projectId);
+    final vaultUrl = 'https://$projectId-default-rtdb.firebaseio.com/challan_slips_vault.json';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.5)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFD4AF37).withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.public_rounded, color: Color(0xFFFDE047), size: 18),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      lang.tr(en: 'Live Online Firebase Database', hi: 'लाइव ऑनलाइन Firebase डेटाबेस'),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
+                    ),
+                    Text(
+                      lang.tr(
+                        en: 'View all bills, parties & records live in any browser',
+                        hi: 'किसी भी ब्राउज़र (Chrome/Mobile) में लाइव डेटा देखें',
+                      ),
+                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final uri = Uri.parse(liveDbUrl);
+                    try {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    } catch (_) {}
+                  },
+                  icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                  label: Text(
+                    lang.tr(en: 'Open Database', hi: 'डेटाबेस खोलें'),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF0F172A),
+                    side: const BorderSide(color: Color(0xFFCBD5E1)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: liveDbUrl));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        lang.tr(en: 'Firebase Database link copied!', hi: 'Firebase डेटाबेस लिंक कॉपी हो गया!'),
+                      ),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 15),
+                label: Text(
+                  lang.tr(en: 'Copy Link', hi: 'लिंक कॉपी करें'),
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0F172A),
+                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Direct Link to Challan Slips Vault
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final uri = Uri.parse(vaultUrl);
+                try {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                } catch (_) {}
+              },
+              icon: const Icon(Icons.photo_library_rounded, size: 15, color: Color(0xFFB45309)),
+              label: Text(
+                lang.tr(en: 'View Challan Slips Vault (Online)', hi: 'चालान पर्ची वॉल्ट देखें (ऑनलाइन)'),
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFFB45309)),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFFFDE68A)),
+                backgroundColor: const Color(0xFFFEFCE8),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFirebaseStorageVaultCard(LanguageProvider lang) {
+    final hasSuccess = _storageTestResult != null && !_storageTestResult!.startsWith('ERR:');
+    final projectId = _projectIdController.text.trim().isEmpty ? 'dm-lace-surat' : _projectIdController.text.trim();
+    final consoleStorageUrl = FirebaseSyncService.getFirebaseStorageConsoleUrl(projectId);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: hasSuccess ? const Color(0xFF22C55E) : const Color(0xFFEA580C).withValues(alpha: 0.4),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFEA580C).withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEA580C).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.camera_alt_rounded, color: Color(0xFFEA580C), size: 20),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      lang.tr(
+                        en: 'Firebase Storage • Challan Slips Vault',
+                        hi: 'Firebase स्टोरेज • चालान पर्ची वॉल्ट',
+                      ),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                    ),
+                    Text(
+                      lang.tr(
+                        en: '100% Free Lifetime • View all Challan slips directly in database',
+                        hi: '100% मुफ़्त आजीवन • सभी चालान पर्ची फोटो सीधे डेटाबेस में देखें',
+                      ),
+                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: const Color(0xFF86EFAC)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock_rounded, size: 10, color: Color(0xFF15803D)),
+                    SizedBox(width: 3),
+                    Text(
+                      'SECURE',
+                      style: TextStyle(color: Color(0xFF15803D), fontSize: 9.5, fontWeight: FontWeight.w900),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _storageBucketController,
+            decoration: InputDecoration(
+              labelText: lang.tr(en: 'Firebase Storage Bucket', hi: 'Firebase स्टोरेज बकेट'),
+              hintText: '$projectId.firebasestorage.app',
+              labelStyle: const TextStyle(fontSize: 12),
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          if (_storageTestResult != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: hasSuccess ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: hasSuccess ? const Color(0xFF86EFAC) : const Color(0xFFFECACA)),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    hasSuccess ? Icons.check_circle_rounded : Icons.error_rounded,
+                    size: 16,
+                    color: hasSuccess ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      hasSuccess
+                          ? lang.tr(
+                              en: '✅ Connection active! Test slip photo uploaded:\n${_storageTestResult!}',
+                              hi: '✅ कनेक्शन 100% सक्रिय! टेस्ट चालान पर्ची अपलोड हुई:\n${_storageTestResult!}',
+                            )
+                          : lang.tr(
+                              en: '❌ Test failed: ${_storageTestResult!.replaceFirst("ERR: ", "")}',
+                              hi: '❌ टेस्ट विफल: ${_storageTestResult!.replaceFirst("ERR: ", "")}',
+                            ),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: hasSuccess ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final uri = Uri.parse(consoleStorageUrl);
+                    try {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    } catch (_) {}
+                  },
+                  icon: const Icon(Icons.cloud_done_rounded, size: 16, color: Color(0xFF0F172A)),
+                  label: Text(
+                    lang.tr(en: 'Storage Console', hi: 'स्टोरेज कंसोल'),
+                    style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFF0F172A)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isTestingStorage ? null : () => _testFirebaseStorageConnection(lang),
+                  icon: _isTestingStorage
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.send_rounded, size: 16),
+                  label: Text(
+                    lang.tr(en: 'Test Slip Upload', hi: 'टेस्ट पर्ची अपलोड'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFEA580C),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSettingsCard(LanguageProvider lang) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -633,7 +840,9 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
               style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
             ),
             subtitle: Text(
-              lang.tr(en: 'Automatically push every new bill & payment to cloud', hi: 'हर नए बिल व पेमेंट को तुरंत क्लाउड में सुरक्षित भेजें'),
+              lang.tr(
+                  en: 'Automatically push every new challan, bill & payment to cloud',
+                  hi: 'हर नए चालान, बिल व पेमेंट को तुरंत क्लाउड में सुरक्षित भेजें'),
               style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
             ),
             value: _autoSyncEnabled,
@@ -654,179 +863,6 @@ class _FirebaseSyncScreenState extends State<FirebaseSyncScreen> {
                 style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCloudinaryCard(LanguageProvider lang) {
-    final hasSuccess = _cloudinaryTestResult != null && !_cloudinaryTestResult!.startsWith('ERR:');
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: hasSuccess ? const Color(0xFF22C55E) : const Color(0xFF0284C7).withValues(alpha: 0.3),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0284C7).withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0284C7).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.cloud_circle_rounded, color: Color(0xFF0284C7), size: 20),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      lang.tr(en: 'Cloudinary Image Vault (100% Free)', hi: 'Cloudinary पर्ची फोटो क्लाउड (100% मुफ़्त)'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                    ),
-                    Text(
-                      lang.tr(en: 'Direct HTTPS links saved in Firebase Firestore', hi: 'Firebase में सीधी HTTPS लिंक सेव होती है'),
-                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFF86EFAC)),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.lock_rounded, size: 10, color: Color(0xFF15803D)),
-                    SizedBox(width: 3),
-                    Text(
-                      'SECURE',
-                      style: TextStyle(color: Color(0xFF15803D), fontSize: 9.5, fontWeight: FontWeight.w900),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _cloudinaryCloudNameController,
-            decoration: InputDecoration(
-              labelText: lang.tr(en: 'Cloudinary Cloud Name', hi: 'Cloudinary Cloud Name (खाता नाम)'),
-              hintText: 'dmlace',
-              labelStyle: const TextStyle(fontSize: 12),
-              isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _cloudinaryPresetController,
-            decoration: InputDecoration(
-              labelText: lang.tr(en: 'Upload Preset (Unsigned)', hi: 'Upload Preset (अपलोड प्रीसेट)'),
-              hintText: 'dm_slips',
-              labelStyle: const TextStyle(fontSize: 12),
-              isDense: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-          ),
-          if (_cloudinaryTestResult != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: hasSuccess ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: hasSuccess ? const Color(0xFF86EFAC) : const Color(0xFFFECACA)),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    hasSuccess ? Icons.check_circle_rounded : Icons.error_rounded,
-                    size: 16,
-                    color: hasSuccess ? const Color(0xFF15803D) : const Color(0xFFDC2626),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      hasSuccess
-                          ? lang.tr(
-                              en: '✅ Connection active! Test photo uploaded:\n${_cloudinaryTestResult!}',
-                              hi: '✅ कनेक्शन सक्रिय! टेस्ट फोटो अपलोड हुई:\n${_cloudinaryTestResult!}',
-                            )
-                          : lang.tr(
-                              en: '❌ Test failed: ${_cloudinaryTestResult!.replaceFirst("ERR: ", "")}',
-                              hi: '❌ टेस्ट विफल: ${_cloudinaryTestResult!.replaceFirst("ERR: ", "")}',
-                            ),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: hasSuccess ? const Color(0xFF15803D) : const Color(0xFFDC2626),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _saveCloudinaryConfig(lang),
-                  icon: const Icon(Icons.save_rounded, size: 16, color: Color(0xFF0F172A)),
-                  label: Text(
-                    lang.tr(en: 'Save Settings', hi: 'सेटिंग्स सेव करें'),
-                    style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 12),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFF0F172A)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _isTestingCloudinary ? null : () => _testCloudinaryConnection(lang),
-                  icon: _isTestingCloudinary
-                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.send_rounded, size: 16),
-                  label: Text(
-                    lang.tr(en: 'Test Upload', hi: 'टेस्ट अपलोड'),
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0284C7),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       ),

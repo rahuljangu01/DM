@@ -13,7 +13,7 @@ import '../../core/utils/date_formatter.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
-import '../../services/cloudinary_service.dart';
+import '../../services/firebase_storage_service.dart';
 import '../../services/firebase_sync_service.dart';
 import '../../services/pdf_service.dart';
 import '../../widgets/confirmation_dialog.dart';
@@ -260,10 +260,14 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
       final bytes = await saved.readAsBytes();
       final b64 = base64Encode(bytes);
 
-      // Cloudinary cloud upload (direct HTTPS link for Firebase)
+      // Firebase Storage cloud upload (direct HTTPS link + Challan Slips Vault)
       String? uploadedUrl;
       try {
-        final res = await CloudinaryService().uploadImageFile(saved, tag: 'bill_slip');
+        final res = await FirebaseStorageService().uploadImageFile(
+          saved,
+          folder: 'challan_slips',
+          customName: (_doc?.docNumber ?? 'slip').replaceAll('/', '_'),
+        );
         if (res.success && res.url != null) {
           uploadedUrl = res.url;
         }

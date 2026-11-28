@@ -13,7 +13,7 @@ import '../../models/document_item.dart';
 import '../../models/party.dart';
 import '../../repositories/document_repository.dart';
 import '../../repositories/party_repository.dart';
-import '../../services/cloudinary_service.dart';
+import '../../services/firebase_storage_service.dart';
 import '../../services/firebase_sync_service.dart';
 import '../../widgets/interactive_slip_viewer.dart';
 
@@ -77,8 +77,8 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
         _imageBase64 = b64;
       });
 
-      // Background upload to Cloudinary for instant direct link
-      CloudinaryService().uploadImageFile(saved, tag: 'challan_slip').then((res) {
+      // Background upload to Firebase Storage & Challan Slips Vault for instant direct link
+      FirebaseStorageService().uploadImageFile(saved, folder: 'challan_slips').then((res) {
         if (res.success && res.url != null && mounted) {
           setState(() {
             _imageUrl = res.url;
@@ -170,10 +170,14 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
           .map((it) => it.toDocumentItem())
           .toList();
 
-      // Ensure Cloudinary upload is attempted if not ready yet
+      // Ensure Firebase Storage upload is attempted if not ready yet
       if (_imageUrl == null && _imagePath != null) {
         try {
-          final res = await CloudinaryService().uploadImageFile(File(_imagePath!), tag: 'challan_slip');
+          final res = await FirebaseStorageService().uploadImageFile(
+            File(_imagePath!),
+            folder: 'challan_slips',
+            customName: _docNumber.replaceAll('/', '_'),
+          );
           if (res.success && res.url != null) {
             _imageUrl = res.url;
           }

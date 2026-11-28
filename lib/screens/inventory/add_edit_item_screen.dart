@@ -9,7 +9,7 @@ import '../../core/localization/language_provider.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../models/inventory_item.dart';
 import '../../repositories/inventory_repository.dart';
-import '../../services/cloudinary_service.dart';
+import '../../services/firebase_storage_service.dart';
 import '../../services/firebase_sync_service.dart';
 
 class AddEditItemScreen extends StatefulWidget {
@@ -125,8 +125,8 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
           _imageBase64 = b64;
         });
 
-        // Background upload to Cloudinary for direct link
-        CloudinaryService().uploadImageFile(savedFile, tag: 'catalog_item').then((res) {
+        // Background upload to Firebase Storage for direct link
+        FirebaseStorageService().uploadImageFile(savedFile, folder: 'catalog').then((res) {
           if (res.success && res.url != null && mounted) {
             setState(() {
               _imageUrl = res.url;
@@ -230,10 +230,10 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
       final sRateRupees = CurrencyFormatter.parseDouble(_sellingRateController.text);
       final alertQty = double.tryParse(_alertQtyController.text) ?? 50.0;
 
-      // Ensure Cloudinary upload is attempted if not done yet
+      // Ensure Firebase Storage upload is attempted if not done yet
       if (_imageUrl == null && _imagePath != null && File(_imagePath!).existsSync()) {
         try {
-          final res = await CloudinaryService().uploadImageFile(File(_imagePath!), tag: 'catalog_item');
+          final res = await FirebaseStorageService().uploadImageFile(File(_imagePath!), folder: 'catalog');
           if (res.success && res.url != null) {
             _imageUrl = res.url;
           }
