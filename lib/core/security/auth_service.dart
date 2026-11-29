@@ -230,8 +230,10 @@ class AuthService {
         _cachedCurrentUser = restoredUser;
         _cachedUserName = (cloudUser['name'] as String?) ?? 'User';
 
-        // Background restore of shop data from cloud if available
-        CloudAuthService.restoreBackupFromCloud(cleanEmail).catchError((_) => false);
+        // Ensure shop data is restored from cloud so when dashboard opens, bills and parties are ready
+        try {
+          await CloudAuthService.restoreBackupFromCloud(cleanEmail).timeout(const Duration(seconds: 8));
+        } catch (_) {}
 
         return (success: true, error: null, user: _cachedCurrentUser);
       }
@@ -273,6 +275,19 @@ class AuthService {
       _isLoggedIn = true;
       _cachedCurrentUser = Map<String, dynamic>.from(userData);
       _cachedUserName = (userData['name'] as String?) ?? 'User';
+
+      // If local documents and parties are empty (e.g. cache cleared), auto-restore from cloud
+      try {
+        final docsCount = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM ${DatabaseTables.tableDocuments}'),
+        ) ?? 0;
+        final partiesCount = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM ${DatabaseTables.tableParties}'),
+        ) ?? 0;
+        if (docsCount == 0 && partiesCount == 0) {
+          await CloudAuthService.restoreBackupFromCloud(cleanEmail).timeout(const Duration(seconds: 8));
+        }
+      } catch (_) {}
 
       // Keep online cloud updated with latest login timestamp
       CloudAuthService.saveUserToCloud(_cachedCurrentUser!).catchError((_) => false);
@@ -334,8 +349,6 @@ class AuthService {
         );
       }
 
-      // Ensure 100% fresh, clean account: clear all prior entries so account starts empty
-      await DatabaseHelper.instance.wipeDatabase();
 
       final now = DateTime.now().toIso8601String();
       final hashedPassword = hashPassword(cleanPassword);
@@ -383,6 +396,23 @@ class AuthService {
 
   /// Logout current session
   static Future<void> logout() async {
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final settingRows = await db.query(
+        DatabaseTables.tableAppSettings,
+        where: 'setting_key = ?',
+        whereArgs: ['auth_logged_in_email'],
+        limit: 1,
+      );
+      if (settingRows.isNotEmpty) {
+        final email = settingRows.first['setting_value'] as String?;
+        if (email != null && email.trim().isNotEmpty) {
+          // Auto backup to cloud before logout so no data is ever lost
+          CloudAuthService.saveBackupToCloud(email.trim()).catchError((_) => false);
+        }
+      }
+    } catch (_) {}
+
     _cachedCurrentUser = null;
     _cachedUserName = null;
     _isLoggedIn = false;

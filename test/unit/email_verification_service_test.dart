@@ -32,6 +32,7 @@ void main() {
 
   test('verifyOtp handles full lifecycle with exact match and prevents replay', () async {
     EmailVerificationService.bypassOtpForTesting = false;
+    EmailVerificationService.bypassNetworkSmtpForTesting = true;
     EmailVerificationService.fixedTestOtp = '654321';
 
     // 1. Send OTP to valid email

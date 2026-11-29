@@ -42,14 +42,6 @@ class _AuthScreenState extends State<AuthScreen> {
   void initState() {
     super.initState();
     _isSignUp = widget.initialIsSignUp;
-    _checkInitialMode();
-  }
-
-  Future<void> _checkInitialMode() async {
-    final hasUsers = await AuthService.hasAnyUsers();
-    if (!hasUsers && mounted) {
-      setState(() => _isSignUp = true);
-    }
   }
 
   @override

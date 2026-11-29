@@ -8,6 +8,7 @@ import '../../services/auto_email_dispatch_service.dart';
 class EmailVerificationService {
   /// Test bypass switch for CI & test runners
   static bool bypassOtpForTesting = false;
+  static bool bypassNetworkSmtpForTesting = false;
   static String? fixedTestOtp;
 
   /// In-memory storage for active verification OTPs: email -> {otp, createdAt}
@@ -37,7 +38,7 @@ class EmailVerificationService {
     _pendingOtps[cleanEmail] = (otp: otp, createdAt: DateTime.now());
 
     // If running in test mode, return immediately without network call
-    if (bypassOtpForTesting) {
+    if (bypassOtpForTesting || bypassNetworkSmtpForTesting) {
       return (success: true, error: null, otp: otp);
     }
 

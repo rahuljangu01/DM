@@ -496,32 +496,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE2E8F0))),
       child: Column(
         children: [
-          RadioListTile<AppLanguage>(
-            value: AppLanguage.english,
-            groupValue: lang.currentLanguage,
-            activeColor: AppColors.primaryNavy,
+          ListTile(
+            leading: const Text('🇬🇧', style: TextStyle(fontSize: 24)),
             title: const Row(
               children: [
-                Text('🇬🇧 English', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                Text('English', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 SizedBox(width: 8),
                 Text('(Default)', style: TextStyle(fontSize: 11, color: AppColors.primaryGold, fontWeight: FontWeight.w700)),
               ],
             ),
             subtitle: const Text('All dashboard labels and menus in English', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-            onChanged: (val) {
-              if (val != null) lang.setLanguage(val);
-            },
+            trailing: lang.currentLanguage == AppLanguage.english
+                ? const Icon(Icons.check_circle_rounded, color: AppColors.primaryNavy)
+                : const Icon(Icons.radio_button_unchecked_rounded, color: Color(0xFFCBD5E1)),
+            onTap: () => lang.setLanguage(AppLanguage.english),
           ),
           const Divider(height: 1, indent: 56, color: Color(0xFFF1F5F9)),
-          RadioListTile<AppLanguage>(
-            value: AppLanguage.hindi,
-            groupValue: lang.currentLanguage,
-            activeColor: AppColors.primaryNavy,
-            title: const Text('🇮🇳 हिन्दी (Hindi)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ListTile(
+            leading: const Text('🇮🇳', style: TextStyle(fontSize: 24)),
+            title: const Text('हिन्दी (Hindi)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             subtitle: const Text('डैशबोर्ड, बटन व बहीखाता हिन्दी भाषा में', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-            onChanged: (val) {
-              if (val != null) lang.setLanguage(val);
-            },
+            trailing: lang.currentLanguage == AppLanguage.hindi
+                ? const Icon(Icons.check_circle_rounded, color: AppColors.primaryNavy)
+                : const Icon(Icons.radio_button_unchecked_rounded, color: Color(0xFFCBD5E1)),
+            onTap: () => lang.setLanguage(AppLanguage.hindi),
           ),
         ],
       ),
