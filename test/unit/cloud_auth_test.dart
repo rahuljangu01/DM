@@ -17,14 +17,22 @@ void main() {
 
   group('CloudAuthService Tests', () {
     test('sanitizeEmail creates safe alphanumeric identifier', () {
-      expect(CloudAuthService.sanitizeEmail('rahuljangu01@gmail.com'), 'rahuljangu01_gmail_com');
+      expect(CloudAuthService.sanitizeEmail('merchant@dmlacesurat.com'), 'merchant_dmlacesurat_com');
       expect(CloudAuthService.sanitizeEmail('test.user+tag@domain.co.in'), 'test_user_tag_domain_co_in');
     });
 
     test('fetchUserFromCloud retrieves online user record', () async {
-      final user = await CloudAuthService.fetchUserFromCloud('rahuljangu01@gmail.com');
+      await CloudAuthService.saveUserToCloud({
+        'id': 99,
+        'name': 'Kana Ram',
+        'email': 'merchant@dmlacesurat.com',
+        'password_hash': AuthService.hashPassword('password123'),
+        'phone': '9825012345',
+        'shop_name': 'DM LACE SURAT',
+      });
+      final user = await CloudAuthService.fetchUserFromCloud('merchant@dmlacesurat.com');
       expect(user, isNotNull);
-      expect(user!['email'], 'rahuljangu01@gmail.com');
+      expect(user!['email'], 'merchant@dmlacesurat.com');
       expect(user['name'], 'Kana Ram');
     });
 
@@ -33,7 +41,7 @@ void main() {
       await dbHelper.wipeDatabase();
 
       final result = await AuthService.login(
-        email: 'rahuljangu01@gmail.com',
+        email: 'merchant@dmlacesurat.com',
         password: 'password123',
       );
       expect(result.error, isNot(contains('इस ईमेल पर कोई खाता नहीं मिला')));

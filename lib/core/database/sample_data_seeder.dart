@@ -1017,7 +1017,7 @@ class SampleDataSeeder {
       DatabaseTables.tableAppSettings,
       {
         'setting_key': 'auto_email_sender_email',
-        'setting_value': 'rahuljangu01@gmail.com',
+        'setting_value': '',
         'updated_at': nowIso,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -1026,7 +1026,7 @@ class SampleDataSeeder {
       DatabaseTables.tableAppSettings,
       {
         'setting_key': 'auto_email_recipient',
-        'setting_value': 'rahuljangu01@gmail.com',
+        'setting_value': '',
         'updated_at': nowIso,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,

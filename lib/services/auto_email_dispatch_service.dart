@@ -48,14 +48,14 @@ class AutoEmailDispatchService {
 
     final Map<String, String> map = {
       keyEnabled: 'false', // Default OFF until user explicitly enables
-      keyRecipient: 'rahuljangu01@gmail.com',
+      keyRecipient: '',
       keyCycleMode: 'rolling_10', // Default 10-day rolling
       keyIntervalDays: '10',
       keyLastSentDate: '',
       keyProvider: 'gmail_smtp',
       keyApiKey: '',
-      keySenderEmail: 'rahuljangu01@gmail.com',
-      keySenderAppPassword: 'kllvesigpxfyhvst',
+      keySenderEmail: '',
+      keySenderAppPassword: '',
     };
 
     for (final row in res) {

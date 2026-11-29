@@ -69,13 +69,11 @@ class _AutoEmailSettingsScreenState extends State<AutoEmailSettingsScreen> {
         _intervalDays = days;
         _emailController.text = savedRecipient.isNotEmpty
             ? savedRecipient
-            : (userEmail.isNotEmpty ? userEmail : 'rahuljangu01@gmail.com');
+            : userEmail;
         _senderEmailController.text = (settings[AutoEmailDispatchService.keySenderEmail] ?? '').isNotEmpty
             ? settings[AutoEmailDispatchService.keySenderEmail]!
-            : 'rahuljangu01@gmail.com';
-        _senderAppPasswordController.text = (settings[AutoEmailDispatchService.keySenderAppPassword] ?? '').isNotEmpty
-            ? settings[AutoEmailDispatchService.keySenderAppPassword]!
-            : 'kllvesigpxfyhvst';
+            : userEmail;
+        _senderAppPasswordController.text = settings[AutoEmailDispatchService.keySenderAppPassword] ?? '';
         _lastSentDate = settings[AutoEmailDispatchService.keyLastSentDate] ?? '';
         _isLoading = false;
       });
@@ -455,7 +453,7 @@ class _AutoEmailSettingsScreenState extends State<AutoEmailSettingsScreen> {
             keyboardType: TextInputType.emailAddress,
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
             decoration: InputDecoration(
-              hintText: 'e.g. rahuljangu01@gmail.com',
+              hintText: 'e.g. dmlace.surat@gmail.com',
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

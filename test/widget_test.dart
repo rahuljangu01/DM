@@ -308,19 +308,19 @@ void main() {
     // 1. Test Enabled with 10-day rolling
     await AutoEmailDispatchService.saveSettings(
       enabled: true,
-      recipientEmail: 'rahuljangu01@gmail.com',
+      recipientEmail: 'merchant@dmlacesurat.com',
       cycleMode: 'rolling_10',
     );
 
     var settings = await AutoEmailDispatchService.getSettings();
     expect(settings[AutoEmailDispatchService.keyEnabled], 'true');
-    expect(settings[AutoEmailDispatchService.keyRecipient], 'rahuljangu01@gmail.com');
+    expect(settings[AutoEmailDispatchService.keyRecipient], 'merchant@dmlacesurat.com');
     expect(settings[AutoEmailDispatchService.keyCycleMode], 'rolling_10');
 
     // 2. Test Disabled (OFF toggle)
     await AutoEmailDispatchService.saveSettings(
       enabled: false,
-      recipientEmail: 'rahuljangu01@gmail.com',
+      recipientEmail: 'merchant@dmlacesurat.com',
       cycleMode: 'rolling_10',
     );
     settings = await AutoEmailDispatchService.getSettings();
@@ -331,7 +331,7 @@ void main() {
     // 3. Test 5-minute cycle
     await AutoEmailDispatchService.saveSettings(
       enabled: true,
-      recipientEmail: 'rahuljangu01@gmail.com',
+      recipientEmail: 'merchant@dmlacesurat.com',
       cycleMode: 'every_5_min',
     );
     final due5min = await AutoEmailDispatchService.isReportDue();
