@@ -541,94 +541,117 @@ class AuditReportService {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DM LACE SURAT • 10-Day Audit Report</title>
+  <title>DM LACE SURAT • 10-Day Audit & Business Report</title>
 </head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 20px; color: #1e293b;">
-  <div style="max-width: 650px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b1329; margin: 0; padding: 24px 12px; color: #1e293b;">
+  <div style="max-width: 660px; margin: 0 auto; background: #ffffff; border-radius: 18px; overflow: hidden; border: 1.5px solid #d4af37; box-shadow: 0 10px 30px rgba(0,0,0,0.25);">
     
+    <!-- Top Auspicious Gold Leaf Bar -->
+    <div style="background: #d4af37; height: 5px;"></div>
+
     <!-- Header Banner -->
-    <div style="background: linear-gradient(135deg, #091B33 0%, #1E3A8A 100%); padding: 24px; color: #ffffff; text-align: center;">
-      <h1 style="margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 1px; color: #ffffff;">DM LACE SURAT</h1>
-      <p style="margin: 4px 0 0 0; font-size: 12px; color: #93c5fd;">सूरत का प्रतिष्ठित लेस, ज़री एवं बॉर्डर निर्माता • 10-दिवसीय ऑडिट व व्यापार रिपोर्ट</p>
-      <div style="display: inline-block; margin-top: 12px; padding: 4px 14px; background: rgba(255,255,255,0.15); border-radius: 20px; font-size: 12px; font-weight: 700; color: #f8fafc;">
+    <div style="background: linear-gradient(135deg, #030713 0%, #091830 50%, #0e2244 100%); padding: 28px 20px; color: #ffffff; text-align: center; border-bottom: 2px solid #d4af37;">
+      <div style="font-size: 13px; font-weight: 800; color: #fde047; letter-spacing: 1.5px; text-transform: uppercase;">
+        ॥ श्री गणेशाय नमः • शुभ लाभ ॥
+      </div>
+      <h1 style="margin: 8px 0 0 0; font-size: 26px; font-weight: 900; letter-spacing: 2px; color: #ffffff; text-shadow: 0 2px 4px rgba(0,0,0,0.5);">
+        DM LACE SURAT
+      </h1>
+      <p style="margin: 4px 0 0 0; font-size: 12.5px; color: #94a3b8; font-weight: 500;">
+        सूरत टेक्सटाइल मार्केट • 10-दिवसीय ऑडिट व व्यापार रिपोर्ट
+      </p>
+      <div style="display: inline-block; margin-top: 14px; padding: 6px 18px; background: rgba(212, 175, 55, 0.18); border: 1px solid rgba(212, 175, 55, 0.5); border-radius: 20px; font-size: 12.5px; font-weight: 800; color: #fde047;">
         📅 अवधि: ${report.periodTitle}
       </div>
     </div>
 
     <!-- Executive Metrics Grid -->
-    <div style="padding: 20px;">
-      <table style="width: 100%; border-collapse: separate; border-spacing: 10px; margin-top: -5px;">
+    <div style="padding: 24px 20px 20px 20px; background: #ffffff;">
+      <table style="width: 100%; border-collapse: separate; border-spacing: 10px; margin-top: -6px;">
         <tr>
-          <td style="width: 50%; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 14px;">
-            <div style="font-size: 11px; font-weight: 700; color: #1e40af; text-transform: uppercase;">कुल बिक्री (Total Sales)</div>
-            <div style="font-size: 20px; font-weight: 900; color: #1e3a8a; margin-top: 4px;">$salesFmt</div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 2px;">${report.totalSalesCount} पक्के/कच्चे बिल</div>
+          <td style="width: 50%; background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 14px; padding: 16px;">
+            <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.5px;">💰 कुल बिक्री (Total Sales)</div>
+            <div style="font-size: 22px; font-weight: 900; color: #1e3a8a; margin-top: 6px;">$salesFmt</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-weight: 600;">${report.totalSalesCount} पक्के / कच्चे बिल जारी</div>
           </td>
-          <td style="width: 50%; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 14px;">
-            <div style="font-size: 11px; font-weight: 700; color: #047857; text-transform: uppercase;">कुल वसूली (Total Receipts)</div>
-            <div style="font-size: 20px; font-weight: 900; color: #065f46; margin-top: 4px;">$receiptsFmt</div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 2px;">नकद, UPI व बैंक जमा</div>
+          <td style="width: 50%; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 14px; padding: 16px;">
+            <div style="font-size: 11px; font-weight: 800; color: #15803d; text-transform: uppercase; letter-spacing: 0.5px;">📥 कुल वसूली (Total Receipts)</div>
+            <div style="font-size: 22px; font-weight: 900; color: #14532d; margin-top: 6px;">$receiptsFmt</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-weight: 600;">नकद गल्ला, UPI व बैंक जमा</div>
           </td>
         </tr>
         <tr>
-          <td style="width: 50%; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 12px; padding: 14px;">
-            <div style="font-size: 11px; font-weight: 700; color: #6d28d9; text-transform: uppercase;">कारखाना कटाई (Factory Katai)</div>
-            <div style="font-size: 20px; font-weight: 900; color: #5b21b6; margin-top: 4px;">${report.totalKataiMeters.toStringAsFixed(0)} Mtr</div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 2px;">मजदूरी: $kataiFmt</div>
+          <td style="width: 50%; background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 14px; padding: 16px;">
+            <div style="font-size: 11px; font-weight: 800; color: #7e22ce; text-transform: uppercase; letter-spacing: 0.5px;">✂️ कारखाना कटाई (Factory Katai)</div>
+            <div style="font-size: 22px; font-weight: 900; color: #581c87; margin-top: 6px;">${report.totalKataiMeters.toStringAsFixed(1)} Mtr</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-weight: 600;">कटाई दर मजदूरी: $kataiFmt</div>
           </td>
-          <td style="width: 50%; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px; padding: 14px;">
-            <div style="font-size: 11px; font-weight: 700; color: #0d9488; text-transform: uppercase;">शुद्ध नकदी प्रवाह (Net Cash Flow)</div>
-            <div style="font-size: 20px; font-weight: 900; color: #115e59; margin-top: 4px;">$cashFlowFmt</div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 2px;">वसूली - पेमेंट - खर्चे</div>
+          <td style="width: 50%; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 14px; padding: 16px;">
+            <div style="font-size: 11px; font-weight: 800; color: #0f766e; text-transform: uppercase; letter-spacing: 0.5px;">⚖️ शुद्ध नकदी प्रवाह (Net Flow)</div>
+            <div style="font-size: 22px; font-weight: 900; color: #134e4a; margin-top: 6px;">$cashFlowFmt</div>
+            <div style="font-size: 11px; color: #64748b; margin-top: 4px; font-weight: 600;">वसूली - पेमेंट - खर्चे</div>
           </td>
         </tr>
       </table>
 
       <!-- Top Customer Outstandings -->
-      <div style="margin-top: 20px;">
-        <h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 800; color: #0f172a;">👥 मार्केट उधारी (Pending Party Balances)</h3>
-        <table style="width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
-          <tr style="background: #f1f5f9; text-align: left;">
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569;">पार्टी का नाम</th>
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569;">फ़ोन</th>
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569; text-align: right;">बाकी रकम (₹)</th>
+      <div style="margin-top: 24px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h3 style="margin: 0; font-size: 14.5px; font-weight: 800; color: #0f172a;">
+            👥 मार्केट उधारी (Pending Party Balances)
+          </h3>
+          <span style="font-size: 11px; color: #64748b; font-weight: 600;">शीर्ष पार्टियां</span>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+          <tr style="background: #f8fafc; text-align: left; border-bottom: 1.5px solid #e2e8f0;">
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569;">पार्टी का नाम</th>
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569;">फ़ोन नंबर</th>
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569; text-align: right;">बाकी रकम (₹)</th>
           </tr>
           $custRows
         </table>
       </div>
 
       <!-- Factory Production Summary -->
-      <div style="margin-top: 20px;">
-        <h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 800; color: #0f172a;">🏭 कारीगर कटाई उत्पादन (Karigar Katai)</h3>
-        <table style="width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
-          <tr style="background: #f1f5f9; text-align: left;">
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569;">कारीगर</th>
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569;">मशीन</th>
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569; text-align: right;">मीटर</th>
-            <th style="padding: 8px 12px; font-size: 11px; color: #475569; text-align: right;">कुल कमाई</th>
+      <div style="margin-top: 24px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h3 style="margin: 0; font-size: 14.5px; font-weight: 800; color: #0f172a;">
+            🏭 कारीगर कटाई व मजदूरी (Karigar Performance)
+          </h3>
+          <span style="font-size: 11px; color: #64748b; font-weight: 600;">12 Hr शिफ्ट आधार</span>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
+          <tr style="background: #f8fafc; text-align: left; border-bottom: 1.5px solid #e2e8f0;">
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569;">कारीगर</th>
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569;">मशीन</th>
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569; text-align: right;">कटाई मीटर</th>
+            <th style="padding: 10px 12px; font-size: 11.5px; font-weight: 700; color: #475569; text-align: right;">कमाई (₹)</th>
           </tr>
           $workerRows
         </table>
       </div>
 
       <!-- Attachments Notice -->
-      <div style="margin-top: 22px; padding: 14px; background: #f8fafc; border-radius: 10px; border: 1px dashed #cbd5e1; text-align: center;">
-        <span style="font-size: 16px;">📎</span>
-        <span style="font-size: 12px; font-weight: 700; color: #334155; margin-left: 6px;">
-          इस ईमेल के साथ 2 महत्वपूर्ण फ़ाइलें अटैच हैं:
+      <div style="margin-top: 24px; padding: 16px; background: #fffbeb; border-radius: 12px; border: 1.2px dashed #d4af37; text-align: center;">
+        <span style="font-size: 18px;">📎</span>
+        <span style="font-size: 13px; font-weight: 800; color: #78350f; margin-left: 6px;">
+          ईमेल के साथ संलग्न महत्वपूर्ण आधिकारिक फ़ाइलें:
         </span>
-        <div style="margin-top: 6px; font-size: 11.5px; color: #64748b;">
-          1. <b>DM_Lace_10Day_Report.pdf</b> (कलरफुल VIP प्रिंट-रेडी रिपोर्ट)<br>
-          2. <b>DM_Lace_Transactions.csv</b> (Excel में खोलने योग्य कच्ची खाता-बही)
+        <div style="margin-top: 8px; font-size: 12px; color: #92400e; line-height: 1.6;">
+          📄 <b>DM_Lace_10Day_Report.pdf</b> — कलरफुल VIP प्रिंट-रेडी संपूर्ण ऑडिट रिपोर्ट<br>
+          📊 <b>DM_Lace_Transactions.csv</b> — Excel व Google Sheets में विश्लेषण योग्य डेटा
         </div>
       </div>
 
     </div>
 
     <!-- Footer -->
-    <div style="background: #f1f5f9; padding: 14px 20px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b;">
-      DM LACE SURAT • 100% ऑफ़लाइन सुरक्षित ऑटोमेटेड बहीखाता • Limbayat, Surat (Gujarat)<br>
-      <span style="color: #b45309; font-weight: bold; margin-top: 4px; display: inline-block;">॥ शुभ लाभ • ऋद्धि-सिद्धि • सुरक्षित व गोपनीय हिसाब ॥</span>
+    <div style="background: #0f172a; padding: 18px 20px; text-align: center; border-top: 1px solid #334155; font-size: 11.5px; color: #94a3b8; line-height: 1.6;">
+      <div style="color: #fde047; font-weight: 800; margin-bottom: 4px; font-size: 12px;">
+        ॥ शुभ लाभ • ऋद्धि-सिद्धि • 100% सुरक्षित बहीखाता ॥
+      </div>
+      DM LACE SURAT • सूरत टेक्सटाइल मार्केट • Limbayat, Surat, Gujarat<br>
+      <span style="color: #64748b; font-size: 10.5px;">यह एक सिस्टम-जनरेटेड आधिकारिक 10-दिवसीय व्यापार रिपोर्ट है।</span>
     </div>
 
   </div>

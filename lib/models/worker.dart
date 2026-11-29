@@ -20,7 +20,7 @@ class Worker {
     required this.name,
     this.phone,
     this.machineNumber,
-    this.wageType = 'katai_piece',
+    this.wageType = 'monthly',
     this.ratePaise = 0,
     this.openingBalancePaise = 0,
     this.balanceType = 'payable',
@@ -40,11 +40,11 @@ class Worker {
     switch (wageType) {
       case 'daily':
         return isHindi ? 'दैनिक मजदूरी' : 'Daily Wage';
-      case 'monthly':
-        return isHindi ? 'मासिक पगार' : 'Monthly Salary';
       case 'katai_piece':
-      default:
         return isHindi ? 'कटाई दर' : 'Per Meter Katai';
+      case 'monthly':
+      default:
+        return isHindi ? 'मासिक पगार' : 'Monthly Salary';
     }
   }
 
@@ -72,7 +72,7 @@ class Worker {
       name: map['name'] as String,
       phone: map['phone'] as String?,
       machineNumber: map['machine_number'] as String?,
-      wageType: map['wage_type'] as String? ?? 'katai_piece',
+      wageType: map['wage_type'] as String? ?? 'monthly',
       ratePaise: (map['rate_paise'] as num?)?.toInt() ?? 0,
       openingBalancePaise: (map['opening_balance_paise'] as num?)?.toInt() ?? 0,
       balanceType: map['balance_type'] as String? ?? 'payable',

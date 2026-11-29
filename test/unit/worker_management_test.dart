@@ -115,5 +115,130 @@ void main() {
       // Net Payable = Earned (1000) - Advance (300) - Paid (200) = ₹ 500
       expect(wageSummary['netPayablePaise'], 50000);
     });
+
+    test('12-Hour Shift Duty & Leave Hours tracking with Surat convention', () async {
+      final workerId = await repo.insertWorker(Worker(
+        name: 'Dinesh Bhai',
+        machineNumber: 'Machine 4',
+        wageType: 'katai_piece',
+        ratePaise: 250,
+      ));
+
+      // 1. Present -> 12 Hr worked, 0 Hr leave
+      await repo.markAttendance(workerId: workerId, date: '2026-11-20', status: 'present');
+      var list = await repo.getAttendanceForDate('2026-11-20');
+      expect(list.first.workedHours, 12.0);
+      expect(list.first.leaveHours, 0.0);
+      expect(list.first.hoursDisplay(true), contains('12 Hr पूरी ड्यूटी'));
+
+      // 2. Absent -> 0 Hr worked, 12 Hr leave
+      await repo.markAttendance(workerId: workerId, date: '2026-11-21', status: 'absent');
+      list = await repo.getAttendanceForDate('2026-11-21');
+      expect(list.first.workedHours, 0.0);
+      expect(list.first.leaveHours, 12.0);
+      expect(list.first.hoursDisplay(true), contains('0 Hr ड्यूटी (12 Hr छुट्टी)'));
+
+      // 3. Half Day with custom 8 Hr duty, 4 Hr leave
+      await repo.markAttendance(
+        workerId: workerId,
+        date: '2026-11-22',
+        status: 'half_day',
+        workedHours: 8.0,
+        leaveHours: 4.0,
+      );
+      list = await repo.getAttendanceForDate('2026-11-22');
+      expect(list.first.workedHours, 8.0);
+      expect(list.first.leaveHours, 4.0);
+      expect(list.first.hoursDisplay(true), contains('8 Hr ड्यूटी (4 Hr छुट्टी)'));
+    });
+
+    test('Same-day Katai summary query returns per-worker totals', () async {
+      final w1 = await repo.insertWorker(Worker(name: 'Worker 1', ratePaise: 200));
+      final w2 = await repo.insertWorker(Worker(name: 'Worker 2', ratePaise: 200));
+
+      await repo.insertKataiEntry(MachineKataiEntry(
+        date: '2026-11-25',
+        machineNumber: 'Machine 1',
+        workerId: w1,
+        quantity: 120.0,
+        ratePaise: 200,
+        totalAmountPaise: 24000,
+      ));
+      await repo.insertKataiEntry(MachineKataiEntry(
+        date: '2026-11-25',
+        machineNumber: 'Machine 1',
+        workerId: w1,
+        quantity: 80.0,
+        ratePaise: 200,
+        totalAmountPaise: 16000,
+      ));
+      await repo.insertKataiEntry(MachineKataiEntry(
+        date: '2026-11-25',
+        machineNumber: 'Machine 2',
+        workerId: w2,
+        quantity: 250.0,
+        ratePaise: 200,
+        totalAmountPaise: 50000,
+      ));
+
+      final summaryMap = await repo.getDailyKataiSummaryByWorker('2026-11-25');
+      expect(summaryMap[w1]!['entriesCount'], 2);
+      expect(summaryMap[w1]!['totalQty'], 200.0);
+      expect(summaryMap[w1]!['totalPaise'], 40000);
+
+      expect(summaryMap[w2]!['entriesCount'], 1);
+      expect(summaryMap[w2]!['totalQty'], 250.0);
+      expect(summaryMap[w2]!['totalPaise'], 50000);
+    });
+
+    test('getWorkerComprehensiveReport aggregates attendance, katai, and payments', () async {
+      final workerId = await repo.insertWorker(Worker(
+        name: 'Govind Bhai',
+        machineNumber: 'Machine 5',
+        wageType: 'katai_piece',
+        ratePaise: 300,
+      ));
+
+      // Attendance: Day 1 Present (12h), Day 2 Half Day (6h duty, 6h leave), Day 3 Absent (12h leave)
+      await repo.markAttendance(workerId: workerId, date: '2026-11-01', status: 'present', workedHours: 12.0, leaveHours: 0.0);
+      await repo.markAttendance(workerId: workerId, date: '2026-11-02', status: 'half_day', workedHours: 6.0, leaveHours: 6.0);
+      await repo.markAttendance(workerId: workerId, date: '2026-11-03', status: 'absent', workedHours: 0.0, leaveHours: 12.0);
+
+      // Katai on Day 1: 300m @ ₹3 = ₹900
+      await repo.insertKataiEntry(MachineKataiEntry(
+        date: '2026-11-01',
+        machineNumber: 'Machine 5',
+        workerId: workerId,
+        quantity: 300.0,
+        ratePaise: 300,
+        totalAmountPaise: 90000,
+      ));
+
+      // Advance on Day 2: ₹200
+      await repo.recordPayment(WorkerPayment(
+        workerId: workerId,
+        date: '2026-11-02',
+        paymentType: 'advance',
+        amountPaise: 20000,
+        paymentMethod: 'cash',
+      ));
+
+      final report = await repo.getWorkerComprehensiveReport(
+        workerId: workerId,
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+      );
+
+      expect(report['presentDays'], 1);
+      expect(report['halfDays'], 1);
+      expect(report['absentDays'], 1);
+      expect(report['totalWorkedHours'], 18.0); // 12 + 6
+      expect(report['totalLeaveHours'], 18.0);  // 0 + 6 + 12
+      expect(report['totalKataiMeters'], 300.0);
+      expect(report['totalKataiPaise'], 90000); // ₹ 900
+      expect(report['totalAdvancePaise'], 20000); // ₹ 200
+      expect(report['netPayablePaise'], 70000); // ₹ 900 - ₹ 200 = ₹ 700
+      expect((report['dayLogs'] as List).length, 3);
+    });
   });
 }

@@ -242,8 +242,8 @@ class _SplashScreenState extends State<SplashScreen>
                     final screenHeight = constraints.maxHeight;
                     final isShortScreen = screenHeight < 680;
 
-                    final ganeshaSize = isShortScreen ? 200.0 : 260.0;
-                    final logoSize = isShortScreen ? 76.0 : 92.0;
+                    final ganeshaSize = isShortScreen ? 180.0 : 220.0;
+                    final logoSize = isShortScreen ? 48.0 : 60.0;
 
                     return FadeTransition(
                       opacity: _fadeAnimation,
@@ -258,16 +258,134 @@ class _SplashScreenState extends State<SplashScreen>
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                const Spacer(flex: 2),
+                                const Spacer(flex: 1),
 
-                                // 1. Lord Ganesha Divine Centerpiece (Grand & Majestic)
+                                // 1. Auspicious Sacred Header Badge
+                                Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isShortScreen ? 14 : 18,
+                                    vertical: isShortScreen ? 5 : 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF160726).withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(
+                                      color: const Color(0xFFD4AF37).withValues(alpha: 0.65),
+                                      width: 1.2,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: const Color(0xFFD4AF37).withValues(alpha: 0.28),
+                                        blurRadius: 14,
+                                        spreadRadius: 1,
+                                      ),
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: 0.40),
+                                        blurRadius: 8,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text('卐', style: TextStyle(color: Color(0xFFFDE047), fontSize: 13, fontWeight: FontWeight.bold)),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '॥ श्री गणेशाय नमः • शुभ लाभ ॥',
+                                        style: TextStyle(
+                                          color: const Color(0xFFFFFBEB),
+                                          fontSize: isShortScreen ? 12 : 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 1.2,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Text('卐', style: TextStyle(color: Color(0xFFFDE047), fontSize: 13, fontWeight: FontWeight.bold)),
+                                    ],
+                                  ),
+                                ),
+
+                                SizedBox(height: isShortScreen ? 10 : 16),
+
+                                // 2. Lord Ganesha Divine Centerpiece (Grand & Majestic)
                                 GaneshaDivineArtwork(size: ganeshaSize),
 
-                                SizedBox(height: isShortScreen ? 18 : 28),
+                                SizedBox(height: isShortScreen ? 10 : 14),
 
-                                // 2. Company Logo & Brand Name
-                                Column(
-                                  mainAxisSize: MainAxisSize.min,
+                                // 3. Sacred Mantra with Animated Shimmer Sweep
+                                AnimatedBuilder(
+                                  animation: _shimmerController,
+                                  builder: (context, _) {
+                                    final shimmer = _shimmerController.value;
+                                    return ShaderMask(
+                                      shaderCallback: (bounds) => LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: const [
+                                          Color(0xFFE2E8F0),
+                                          Color(0xFFFDE047),
+                                          Color(0xFFFFFBEB),
+                                          Color(0xFFFDE047),
+                                          Color(0xFFD4AF37),
+                                        ],
+                                        stops: [
+                                          0.0,
+                                          (shimmer - 0.2).clamp(0.0, 1.0),
+                                          shimmer,
+                                          (shimmer + 0.2).clamp(0.0, 1.0),
+                                          1.0,
+                                        ],
+                                      ).createShader(bounds),
+                                      child: Text(
+                                        '॥ वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ ।\nनिर्विघ्नं कुरु मे देव सर्वकार्येषु सर्वदा ॥',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: isShortScreen ? 11.5 : 13.0,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.45,
+                                          letterSpacing: 0.7,
+                                          shadows: const [
+                                            Shadow(
+                                              color: Color(0xFFF59E0B),
+                                              blurRadius: 16,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+
+                                SizedBox(height: isShortScreen ? 6 : 8),
+
+                                // Blessing Sub-Pill
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: const Color(0xFFFDE047).withValues(alpha: 0.35),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '॥ रिद्धि-सिद्धि सहित पधारो गणपति देवा ॥',
+                                    style: TextStyle(
+                                      color: const Color(0xFFFDE047),
+                                      fontSize: isShortScreen ? 10 : 11,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ),
+
+                                SizedBox(height: isShortScreen ? 12 : 18),
+
+                                // 4. Company Logo & Brand Name Row
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Container(
                                       width: logoSize,
@@ -286,17 +404,17 @@ class _SplashScreenState extends State<SplashScreen>
                                         boxShadow: [
                                           BoxShadow(
                                             color: const Color(0xFFD4AF37).withValues(alpha: 0.50),
-                                            blurRadius: 20,
-                                            spreadRadius: 2,
+                                            blurRadius: 16,
+                                            spreadRadius: 1,
                                           ),
                                           BoxShadow(
                                             color: Colors.black.withValues(alpha: 0.50),
-                                            blurRadius: 10,
-                                            offset: const Offset(0, 3),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 2),
                                           ),
                                         ],
                                       ),
-                                      padding: const EdgeInsets.all(2.5),
+                                      padding: const EdgeInsets.all(2.0),
                                       child: Container(
                                         decoration: const BoxDecoration(
                                           shape: BoxShape.circle,
@@ -311,38 +429,54 @@ class _SplashScreenState extends State<SplashScreen>
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 12),
-                                    ShaderMask(
-                                      shaderCallback: (bounds) => const LinearGradient(
-                                        colors: [
-                                          Color(0xFFFFFFFF),
-                                          Color(0xFFFFFBEB),
-                                          Color(0xFFFDE047),
-                                          Color(0xFFD4AF37),
-                                        ],
-                                        stops: [0.0, 0.25, 0.65, 1.0],
-                                      ).createShader(bounds),
-                                      child: Text(
-                                        'DM LACE SURAT',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: isShortScreen ? 20 : 24,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 2.8,
-                                          shadows: const [
-                                            Shadow(
-                                              color: Colors.black,
-                                              blurRadius: 12,
-                                              offset: Offset(0, 2),
+                                    const SizedBox(width: 12),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        ShaderMask(
+                                          shaderCallback: (bounds) => const LinearGradient(
+                                            colors: [
+                                              Color(0xFFFFFFFF),
+                                              Color(0xFFFFFBEB),
+                                              Color(0xFFFDE047),
+                                              Color(0xFFD4AF37),
+                                            ],
+                                            stops: [0.0, 0.25, 0.65, 1.0],
+                                          ).createShader(bounds),
+                                          child: Text(
+                                            'DM LACE SURAT',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: isShortScreen ? 18 : 22,
+                                              fontWeight: FontWeight.w900,
+                                              letterSpacing: 2.2,
+                                              shadows: const [
+                                                Shadow(
+                                                  color: Colors.black,
+                                                  blurRadius: 10,
+                                                  offset: Offset(0, 2),
+                                                ),
+                                              ],
                                             ),
-                                          ],
+                                          ),
                                         ),
-                                      ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'सूरत टेक्सटाइल मार्केट • Textile ERP',
+                                          style: TextStyle(
+                                            color: const Color(0xFFCBD5E1).withValues(alpha: 0.85),
+                                            fontSize: isShortScreen ? 10 : 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            letterSpacing: 0.8,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
 
-                                const Spacer(flex: 3),
+                                const Spacer(flex: 2),
 
                                 // 3. Clean Elegant Entry Button
                                 Material(

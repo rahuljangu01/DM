@@ -65,6 +65,8 @@ class DatabaseTables {
       worker_id INTEGER NOT NULL,
       date TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'present',
+      worked_hours REAL DEFAULT 12.0,
+      leave_hours REAL DEFAULT 0.0,
       overtime_hours REAL DEFAULT 0.0,
       notes TEXT,
       created_at TEXT NOT NULL,

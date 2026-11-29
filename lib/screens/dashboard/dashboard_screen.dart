@@ -103,30 +103,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final isHi = lang.isHindi;
     final message = isHi
         ? '''
-*DM LACE SURAT*
-सूरत टेक्सटाइल मार्केट
-----------------------------------------
-लेन-देन रसीद
-प्रकार: ${item.isCredit ? 'जमा (Receipt)' : 'भुगतान (Payment)'}
-खाता / पार्टी: ${item.title}
-तारीख: ${item.subtitle}
-रकम: ₹ ${CurrencyFormatter.format(item.amount)}
-माध्यम: ${item.badge}
-----------------------------------------
-धन्यवाद! • DM Lace Surat
+🧾 *DM LACE SURAT • लेन-देन पर्ची*
+━━━━━━━━━━━━━━━━━━━━
+👤 *पार्टी:* ${item.title}
+📅 *तारीख:* ${item.subtitle}
+🏷️ *प्रकार:* ${item.isCredit ? 'जमा (Receipt)' : 'भुगतान (Payment)'}
+💰 *रकम:* ₹ ${CurrencyFormatter.format(item.amount, includeSymbol: false)}
+💳 *माध्यम:* ${item.badge}
+━━━━━━━━━━━━━━━━━━━━
+🙏 _धन्यवाद! • DM Lace Surat_
 '''
         : '''
-*DM LACE SURAT*
-Surat Textile Market
-----------------------------------------
-Transaction Receipt
-Type: ${item.isCredit ? 'Receipt' : 'Payment'}
-Account / Party: ${item.title}
-Date: ${item.subtitle}
-Amount: ₹ ${CurrencyFormatter.format(item.amount)}
-Mode: ${item.badge}
-----------------------------------------
-Thank You! • DM Lace Surat
+🧾 *DM LACE SURAT • Transaction Slip*
+━━━━━━━━━━━━━━━━━━━━
+👤 *Party:* ${item.title}
+📅 *Date:* ${item.subtitle}
+🏷️ *Type:* ${item.isCredit ? 'Receipt' : 'Payment'}
+💰 *Amount:* ₹ ${CurrencyFormatter.format(item.amount, includeSymbol: false)}
+💳 *Mode:* ${item.badge}
+━━━━━━━━━━━━━━━━━━━━
+🙏 _Thank You! • DM Lace Surat_
 ''';
 
     ShareHelper.shareText(

@@ -105,10 +105,22 @@ class WorkerRepository {
     required int workerId,
     required String date,
     required String status,
+    double? workedHours,
+    double? leaveHours,
     double overtimeHours = 0.0,
     String? notes,
   }) async {
     final db = await _dbHelper.database;
+    final defaultWorked = status == 'present' || status == 'overtime'
+        ? 12.0
+        : (status == 'half_day' ? 6.0 : 0.0);
+    final defaultLeave = status == 'present' || status == 'overtime'
+        ? 0.0
+        : (status == 'half_day' ? 6.0 : 12.0);
+
+    final finalWorked = workedHours ?? defaultWorked;
+    final finalLeave = leaveHours ?? defaultLeave;
+
     // Check if attendance already recorded for this worker on this date
     final existing = await db.query(
       DatabaseTables.tableWorkerAttendance,
@@ -123,6 +135,8 @@ class WorkerRepository {
         DatabaseTables.tableWorkerAttendance,
         {
           'status': status,
+          'worked_hours': finalWorked,
+          'leave_hours': finalLeave,
           'overtime_hours': overtimeHours,
           'notes': notes,
         },
@@ -136,6 +150,8 @@ class WorkerRepository {
           'worker_id': workerId,
           'date': date,
           'status': status,
+          'worked_hours': finalWorked,
+          'leave_hours': finalLeave,
           'overtime_hours': overtimeHours,
           'notes': notes,
           'created_at': DateTime.now().toIso8601String(),
@@ -187,6 +203,35 @@ class WorkerRepository {
       'overtime': overtime,
       'total': present + absent + halfDay + overtime,
     };
+  }
+
+  /// Same-day Katai summary map grouped by worker_id for a given date.
+  /// Used in daily attendance list to display production alongside P/A/H.
+  Future<Map<int, Map<String, dynamic>>> getDailyKataiSummaryByWorker(String date) async {
+    final db = await _dbHelper.database;
+    final results = await db.rawQuery('''
+      SELECT 
+        worker_id,
+        COUNT(*) as entries_count,
+        COALESCE(SUM(quantity), 0) as total_qty,
+        COALESCE(SUM(total_amount_paise), 0) as total_paise
+      FROM ${DatabaseTables.tableMachineKataiEntries}
+      WHERE date = ?
+      GROUP BY worker_id
+    ''', [date]);
+
+    final map = <int, Map<String, dynamic>>{};
+    for (final row in results) {
+      final wid = (row['worker_id'] as num?)?.toInt();
+      if (wid != null) {
+        map[wid] = {
+          'entriesCount': (row['entries_count'] as num?)?.toInt() ?? 0,
+          'totalQty': (row['total_qty'] as num?)?.toDouble() ?? 0.0,
+          'totalPaise': (row['total_paise'] as num?)?.toInt() ?? 0,
+        };
+      }
+    }
+    return map;
   }
 
   // =========================================================================
@@ -420,11 +465,22 @@ class WorkerRepository {
     final totalWagePaidPaise = (payRes.first['total_wage_paid'] as num?)?.toInt() ?? 0;
     final totalBonusPaise = (payRes.first['total_bonus'] as num?)?.toInt() ?? 0;
 
-    // Worker's current balance
+    // Worker's current balance (Monthly Salary base, less advances and payments)
     final worker = await getWorkerById(workerId);
-    int earnedPaise = totalKataiPaise;
-    if (worker != null && worker.wageType == 'daily') {
-      earnedPaise = (totalWorkedDays * worker.ratePaise).round();
+    int earnedPaise = 0;
+    if (worker != null) {
+      if (worker.wageType == 'daily') {
+        earnedPaise = (totalWorkedDays * worker.ratePaise).round();
+      } else if (worker.wageType == 'katai_piece' && totalKataiPaise > 0) {
+        earnedPaise = totalKataiPaise;
+      } else {
+        // Monthly Salary base (मासिक वेतन)
+        if (totalWorkedDays > 0) {
+          earnedPaise = ((worker.ratePaise / 30.0) * totalWorkedDays).round();
+        } else {
+          earnedPaise = worker.ratePaise;
+        }
+      }
     }
 
     final netPayablePaise = earnedPaise + totalBonusPaise - totalAdvancePaise - totalWagePaidPaise;
@@ -457,5 +513,222 @@ class WorkerRepository {
       where: 'id = ?',
       whereArgs: [workerId],
     );
+  }
+
+  // =========================================================================
+  // 5. COMPREHENSIVE KARIGAR REPORT (कारीगर समग्र हाजिरी व कटाई रिपोर्ट)
+  // =========================================================================
+
+  Future<Map<String, dynamic>> getWorkerComprehensiveReport({
+    required int workerId,
+    String? startDate,
+    String? endDate,
+  }) async {
+    final db = await _dbHelper.database;
+    final worker = await getWorkerById(workerId);
+
+    // 1. Attendance records in date range
+    String attWhere = 'a.worker_id = ?';
+    final List<dynamic> attArgs = [workerId];
+    if (startDate != null && startDate.isNotEmpty) {
+      attWhere += ' AND a.date >= ?';
+      attArgs.add(startDate);
+    }
+    if (endDate != null && endDate.isNotEmpty) {
+      attWhere += ' AND a.date <= ?';
+      attArgs.add(endDate);
+    }
+
+    final attRows = await db.rawQuery('''
+      SELECT a.*, w.name as worker_name
+      FROM ${DatabaseTables.tableWorkerAttendance} a
+      JOIN ${DatabaseTables.tableWorkers} w ON a.worker_id = w.id
+      WHERE $attWhere
+      ORDER BY a.date ASC
+    ''', attArgs);
+
+    final attendanceList = attRows.map((m) => WorkerAttendance.fromMap(m)).toList();
+
+    int presentDays = 0;
+    int absentDays = 0;
+    int halfDays = 0;
+    double totalWorkedHours = 0.0;
+    double totalLeaveHours = 0.0;
+    double totalOtHours = 0.0;
+
+    for (final att in attendanceList) {
+      if (att.status == 'present' || att.status == 'overtime') {
+        presentDays++;
+      } else if (att.status == 'absent') {
+        absentDays++;
+      } else if (att.status == 'half_day') {
+        halfDays++;
+      }
+      totalWorkedHours += att.workedHours;
+      totalLeaveHours += att.leaveHours;
+      totalOtHours += att.overtimeHours;
+    }
+
+    // 2. Katai Production records in date range
+    String kataiWhere = 'k.worker_id = ?';
+    final List<dynamic> kataiArgs = [workerId];
+    if (startDate != null && startDate.isNotEmpty) {
+      kataiWhere += ' AND k.date >= ?';
+      kataiArgs.add(startDate);
+    }
+    if (endDate != null && endDate.isNotEmpty) {
+      kataiWhere += ' AND k.date <= ?';
+      kataiArgs.add(endDate);
+    }
+
+    final kataiRows = await db.rawQuery('''
+      SELECT k.*, w.name as worker_name
+      FROM ${DatabaseTables.tableMachineKataiEntries} k
+      LEFT JOIN ${DatabaseTables.tableWorkers} w ON k.worker_id = w.id
+      WHERE $kataiWhere
+      ORDER BY k.date ASC, k.id ASC
+    ''', kataiArgs);
+
+    final kataiEntries = kataiRows.map((m) => MachineKataiEntry.fromMap(m)).toList();
+
+    double totalKataiMeters = 0.0;
+    int totalKataiPaise = 0;
+    for (final k in kataiEntries) {
+      totalKataiMeters += k.quantity;
+      totalKataiPaise += k.totalAmountPaise;
+    }
+
+    // 3. Payment records in date range (Advances, Wage payouts, Bonuses)
+    String payWhere = 'p.worker_id = ?';
+    final List<dynamic> payArgs = [workerId];
+    if (startDate != null && startDate.isNotEmpty) {
+      payWhere += ' AND p.date >= ?';
+      payArgs.add(startDate);
+    }
+    if (endDate != null && endDate.isNotEmpty) {
+      payWhere += ' AND p.date <= ?';
+      payArgs.add(endDate);
+    }
+
+    final payRows = await db.rawQuery('''
+      SELECT p.*, w.name as worker_name
+      FROM ${DatabaseTables.tableWorkerPayments} p
+      LEFT JOIN ${DatabaseTables.tableWorkers} w ON p.worker_id = w.id
+      WHERE $payWhere
+      ORDER BY p.date ASC, p.id ASC
+    ''', payArgs);
+
+    final paymentsList = payRows.map((m) => WorkerPayment.fromMap(m)).toList();
+
+    int totalAdvancePaise = 0;
+    int totalWagePaidPaise = 0;
+    int totalBonusPaise = 0;
+    for (final p in paymentsList) {
+      if (p.paymentType == 'advance') {
+        totalAdvancePaise += p.amountPaise;
+      } else if (p.paymentType == 'wage_payout') {
+        totalWagePaidPaise += p.amountPaise;
+      } else if (p.paymentType == 'bonus') {
+        totalBonusPaise += p.amountPaise;
+      }
+    }
+
+    // 4. Financial Calculations (Monthly Salary base, less advances and payments)
+    int earnedPaise = 0;
+    if (worker != null) {
+      final totalWorkedDays = presentDays + (halfDays * 0.5);
+      if (worker.wageType == 'daily') {
+        earnedPaise = (totalWorkedDays * worker.ratePaise).round();
+      } else if (worker.wageType == 'katai_piece' && totalKataiPaise > 0) {
+        earnedPaise = totalKataiPaise;
+      } else {
+        // Monthly Salary (मासिक पगार)
+        if (totalWorkedDays > 0) {
+          earnedPaise = ((worker.ratePaise / 30.0) * totalWorkedDays).round();
+        } else {
+          earnedPaise = worker.ratePaise;
+        }
+      }
+    }
+    final netPayablePaise = earnedPaise + totalBonusPaise - totalAdvancePaise - totalWagePaidPaise;
+
+    // 5. Daywise merged calendar map
+    final Map<String, Map<String, dynamic>> dayMap = {};
+
+    for (final att in attendanceList) {
+      dayMap.putIfAbsent(att.date, () => {
+        'date': att.date,
+        'attendance': null,
+        'kataiEntries': <MachineKataiEntry>[],
+        'kataiMeters': 0.0,
+        'kataiPaise': 0,
+        'payments': <WorkerPayment>[],
+        'advancePaise': 0,
+        'wagePaidPaise': 0,
+      });
+      dayMap[att.date]!['attendance'] = att;
+    }
+
+    for (final k in kataiEntries) {
+      dayMap.putIfAbsent(k.date, () => {
+        'date': k.date,
+        'attendance': null,
+        'kataiEntries': <MachineKataiEntry>[],
+        'kataiMeters': 0.0,
+        'kataiPaise': 0,
+        'payments': <WorkerPayment>[],
+        'advancePaise': 0,
+        'wagePaidPaise': 0,
+      });
+      (dayMap[k.date]!['kataiEntries'] as List<MachineKataiEntry>).add(k);
+      dayMap[k.date]!['kataiMeters'] = ((dayMap[k.date]!['kataiMeters'] as num?)?.toDouble() ?? 0.0) + k.quantity;
+      dayMap[k.date]!['kataiPaise'] = ((dayMap[k.date]!['kataiPaise'] as num?)?.toInt() ?? 0) + k.totalAmountPaise;
+    }
+
+    for (final p in paymentsList) {
+      dayMap.putIfAbsent(p.date, () => {
+        'date': p.date,
+        'attendance': null,
+        'kataiEntries': <MachineKataiEntry>[],
+        'kataiMeters': 0.0,
+        'kataiPaise': 0,
+        'payments': <WorkerPayment>[],
+        'advancePaise': 0,
+        'wagePaidPaise': 0,
+      });
+      (dayMap[p.date]!['payments'] as List<WorkerPayment>).add(p);
+      if (p.paymentType == 'advance') {
+        dayMap[p.date]!['advancePaise'] = ((dayMap[p.date]!['advancePaise'] as num?)?.toInt() ?? 0) + p.amountPaise;
+      } else if (p.paymentType == 'wage_payout') {
+        dayMap[p.date]!['wagePaidPaise'] = ((dayMap[p.date]!['wagePaidPaise'] as num?)?.toInt() ?? 0) + p.amountPaise;
+      }
+    }
+
+    final sortedDates = dayMap.keys.toList()..sort((a, b) => b.compareTo(a)); // Latest date first
+    final List<Map<String, dynamic>> dayLogs = sortedDates.map((d) => dayMap[d]!).toList();
+
+    return {
+      'worker': worker,
+      'startDate': startDate,
+      'endDate': endDate,
+      'presentDays': presentDays,
+      'absentDays': absentDays,
+      'halfDays': halfDays,
+      'totalWorkedHours': totalWorkedHours,
+      'totalLeaveHours': totalLeaveHours,
+      'totalOtHours': totalOtHours,
+      'totalKataiEntries': kataiEntries.length,
+      'totalKataiMeters': totalKataiMeters,
+      'totalKataiPaise': totalKataiPaise,
+      'totalAdvancePaise': totalAdvancePaise,
+      'totalWagePaidPaise': totalWagePaidPaise,
+      'totalBonusPaise': totalBonusPaise,
+      'totalEarnedPaise': earnedPaise,
+      'netPayablePaise': netPayablePaise,
+      'dayLogs': dayLogs,
+      'kataiEntries': kataiEntries,
+      'attendanceList': attendanceList,
+      'paymentsList': paymentsList,
+    };
   }
 }

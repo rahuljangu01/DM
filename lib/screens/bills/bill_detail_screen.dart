@@ -60,35 +60,32 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
     final party = _doc!.partyName ?? (lang.isHindi ? "ग्राहक" : "Customer");
     final buffer = StringBuffer();
     final headerType = _doc!.isChallan
-        ? (lang.isHindi ? "डिलीवरी चालान" : "Delivery Challan")
-        : (lang.isHindi ? "बिल पर्ची" : "Invoice Bill");
+        ? (lang.isHindi ? "📦 चालान पर्ची" : "📦 DELIVERY CHALLAN")
+        : (lang.isHindi ? "🧾 बिल पर्ची" : "🧾 INVOICE");
 
-    buffer.writeln('*DM LACE SURAT*');
-    buffer.writeln(lang.isHindi ? 'सूरत टेक्सटाइल मार्केट' : 'Surat Textile Market');
-    buffer.writeln('----------------------------------------');
-    buffer.writeln(headerType);
-    buffer.writeln('${lang.isHindi ? "नंबर:" : "No:"} ${_doc!.docNumber}');
-    buffer.writeln('${lang.isHindi ? "तारीख:" : "Date:"} $date');
-    buffer.writeln('${lang.isHindi ? "पार्टी:" : "Party:"} $party');
-    buffer.writeln('----------------------------------------');
-    buffer.writeln(lang.isHindi ? 'माल विवरण:' : 'Items:');
+    buffer.writeln('🏢 *DM LACE SURAT*');
+    buffer.writeln('$headerType: *#${_doc!.docNumber}*');
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━');
+    buffer.writeln('📅 *${lang.isHindi ? "दिनांक" : "Date"}:* $date');
+    buffer.writeln('👤 *${lang.isHindi ? "पार्टी" : "Party"}:* $party');
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━');
+    buffer.writeln('📦 *${lang.isHindi ? "माल विवरण" : "Items"}:*');
     for (int i = 0; i < _doc!.items.length; i++) {
       final it = _doc!.items[i];
-      buffer.writeln('${i + 1}. *${it.itemName}*');
-      buffer.writeln('   ${it.quantity} ${it.unit} × ₹${it.rateRupees.toStringAsFixed(2)} = ₹${it.lineTotalRupees.toStringAsFixed(2)}');
+      buffer.writeln('${i + 1}. *${it.itemName}*: ${it.quantity} ${it.unit} @ ₹${it.rateRupees.toStringAsFixed(2)} = *₹${it.lineTotalRupees.toStringAsFixed(2)}*');
     }
-    buffer.writeln('----------------------------------------');
-    buffer.writeln('${lang.isHindi ? "कुल रकम:" : "Total Amount:"} ${CurrencyFormatter.format(_doc!.grandTotalRupees)}');
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━');
+    buffer.writeln('💰 *${lang.isHindi ? "कुल बिल" : "Grand Total"}:* ${CurrencyFormatter.format(_doc!.grandTotalRupees)}');
     if (_doc!.paidAmountPaise > 0) {
-      buffer.writeln('${lang.isHindi ? "जमा रकम:" : "Advance Paid:"} ${CurrencyFormatter.format(_doc!.paidAmountRupees)}');
+      buffer.writeln('💵 *${lang.isHindi ? "जमा रकम" : "Paid"}:* ${CurrencyFormatter.format(_doc!.paidAmountRupees)}');
     }
     if (_doc!.remainingBalancePaise > 0) {
-      buffer.writeln('${lang.isHindi ? "बाकी रकम:" : "Balance Due:"} ${CurrencyFormatter.format(_doc!.remainingBalanceRupees)}');
+      buffer.writeln('⚠️ *${lang.isHindi ? "बाकी रकम" : "Balance Due"}:* ${CurrencyFormatter.format(_doc!.remainingBalanceRupees)}');
     } else {
-      buffer.writeln(lang.isHindi ? 'स्थिति: पूर्ण भुगतान (PAID)' : 'Status: FULLY PAID');
+      buffer.writeln('✅ *${lang.isHindi ? "स्थिति" : "Status"}:* ${lang.isHindi ? "पूर्ण चुकता (PAID)" : "PAID"}');
     }
-    buffer.writeln('----------------------------------------');
-    buffer.writeln(lang.isHindi ? 'धन्यवाद! • DM Lace Surat' : 'Thank You! • DM Lace Surat');
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━');
+    buffer.writeln('🙏 *DM Lace Surat* • Textile Market');
     return buffer.toString();
   }
 

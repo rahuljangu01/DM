@@ -133,53 +133,44 @@ class _DueTrackingScreenState extends State<DueTrackingScreen> {
 
     final dueDateFormatted = doc.dueDate != null
         ? DateFormatter.format(DateFormatter.parse(doc.dueDate))
-        : (lang.isHindi ? 'तुरंत (Immediate)' : 'Immediate');
+        : (lang.isHindi ? 'तुरंत' : 'Immediate');
 
-    final upiSection = _shopUpi.isNotEmpty
-        ? (lang.isHindi
-            ? '\n💳 ऑनलाइन UPI द्वारा भुगतान करें:\nUPI ID: $_shopUpi\n(PhonePe / Google Pay / Paytm से सीधे पेमेंट करें)\n'
-            : '\n💳 Pay via UPI:\nUPI ID: $_shopUpi\n(Pay directly via PhonePe, GPay, Paytm)\n')
+    final upiLine = _shopUpi.isNotEmpty
+        ? '\n💳 *UPI:* `$_shopUpi` (GPay / PhonePe / Paytm)\n'
         : '';
-
-    final phoneSection = _shopPhone.isNotEmpty
-        ? (lang.isHindi ? '📞 संपर्क: $_shopPhone\n' : '📞 Contact: $_shopPhone\n')
+    final phoneLine = _shopPhone.isNotEmpty
+        ? '📞 *संपर्क:* $_shopPhone\n'
         : '';
 
     if (lang.isHindi) {
       return '''
-*$_shopName*
-सूरत टेक्सटाइल मार्केट
-----------------------------------------
+🏢 *$_shopName*
 📌 *भुगतान तकादा (Payment Reminder)*
-पार्टी: $partyDisplayName
-बिल नंबर: #${doc.docNumber}
-बिल तारीख: ${DateFormatter.format(DateFormatter.parse(doc.docDate))}
-देय तारीख: $dueDateFormatted
-----------------------------------------
-बिल कुल राशि: ${CurrencyFormatter.format(doc.grandTotalRupees)}
-जमा राशि: ${CurrencyFormatter.format(doc.paidAmountRupees)}
-*बाकी बकाया रकम: ${CurrencyFormatter.format(doc.remainingBalanceRupees)}*
-----------------------------------------$upiSection$phoneSection
-कृपया बाकी रकम का भुगतान जल्द कराने की कृपा करें।
-धन्यवाद! • $_shopName
+━━━━━━━━━━━━━━━━━━━━
+👤 *पार्टी:* $partyDisplayName
+🧾 *बिल:* #${doc.docNumber} | 📅 ${DateFormatter.format(DateFormatter.parse(doc.docDate))}
+⏰ *देय तारीख:* $dueDateFormatted
+━━━━━━━━━━━━━━━━━━━━
+💰 *कुल बिल:* ${CurrencyFormatter.format(doc.grandTotalRupees)}
+💵 *जमा:* ${CurrencyFormatter.format(doc.paidAmountRupees)}
+⚠️ *बाकी बकाया:* *${CurrencyFormatter.format(doc.remainingBalanceRupees)}*
+━━━━━━━━━━━━━━━━━━━━$upiLine$phoneLine
+🙏 कृपया बाकी रकम का भुगतान जल्द कराने की कृपा करें।
 ''';
     } else {
       return '''
-*$_shopName*
-Surat Textile Market
-----------------------------------------
+🏢 *$_shopName*
 📌 *Payment Reminder*
-Party: $partyDisplayName
-Bill No: #${doc.docNumber}
-Bill Date: ${DateFormatter.format(DateFormatter.parse(doc.docDate))}
-Due Date: $dueDateFormatted
-----------------------------------------
-Bill Total: ${CurrencyFormatter.format(doc.grandTotalRupees)}
-Paid: ${CurrencyFormatter.format(doc.paidAmountRupees)}
-*Remaining Balance: ${CurrencyFormatter.format(doc.remainingBalanceRupees)}*
-----------------------------------------$upiSection$phoneSection
-Kindly arrange payment for the remaining balance.
-Thank You! • $_shopName
+━━━━━━━━━━━━━━━━━━━━
+👤 *Party:* $partyDisplayName
+🧾 *Bill:* #${doc.docNumber} | 📅 ${DateFormatter.format(DateFormatter.parse(doc.docDate))}
+⏰ *Due Date:* $dueDateFormatted
+━━━━━━━━━━━━━━━━━━━━
+💰 *Total:* ${CurrencyFormatter.format(doc.grandTotalRupees)}
+💵 *Paid:* ${CurrencyFormatter.format(doc.paidAmountRupees)}
+⚠️ *Balance Due:* *${CurrencyFormatter.format(doc.remainingBalanceRupees)}*
+━━━━━━━━━━━━━━━━━━━━$upiLine$phoneLine
+🙏 Kindly arrange payment for the remaining balance.
 ''';
     }
   }

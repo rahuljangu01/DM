@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/utils/currency_formatter.dart';
 import '../../models/worker.dart';
 import '../../models/machine_katai_entry.dart';
 import '../../core/localization/language_provider.dart';
@@ -13,6 +12,7 @@ class RecordKataiDialog extends StatefulWidget {
   final List<Worker> workers;
   final List<String> machines;
   final Worker? preselectedWorker;
+  final DateTime? initialDate;
 
   const RecordKataiDialog({
     super.key,
@@ -20,6 +20,7 @@ class RecordKataiDialog extends StatefulWidget {
     required this.workers,
     required this.machines,
     this.preselectedWorker,
+    this.initialDate,
   });
 
   static Future<bool?> show(
@@ -28,6 +29,7 @@ class RecordKataiDialog extends StatefulWidget {
     required List<Worker> workers,
     required List<String> machines,
     Worker? preselectedWorker,
+    DateTime? initialDate,
   }) {
     return showDialog<bool>(
       context: context,
@@ -37,6 +39,7 @@ class RecordKataiDialog extends StatefulWidget {
         workers: workers,
         machines: machines,
         preselectedWorker: preselectedWorker,
+        initialDate: initialDate,
       ),
     );
   }
@@ -56,34 +59,25 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
 
   late TextEditingController _designController;
   late TextEditingController _qtyController;
-  late TextEditingController _rateController;
   late TextEditingController _notesController;
 
-  double _totalCalculatedRupees = 0.0;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedDate = DateTime.now();
+    _selectedDate = widget.initialDate ?? DateTime.now();
     _designController = TextEditingController();
     _qtyController = TextEditingController();
-    _rateController = TextEditingController();
     _notesController = TextEditingController();
 
     if (widget.preselectedWorker != null) {
       _selectedWorkerId = widget.preselectedWorker!.id;
-      if (widget.preselectedWorker!.ratePaise > 0) {
-        _rateController.text = CurrencyFormatter.format(widget.preselectedWorker!.rateRupees, includeSymbol: false);
-      }
       if (widget.preselectedWorker!.machineNumber != null && widget.preselectedWorker!.machineNumber!.isNotEmpty) {
         _selectedMachine = widget.preselectedWorker!.machineNumber;
       }
     } else if (widget.workers.isNotEmpty) {
       _selectedWorkerId = widget.workers.first.id;
-      if (widget.workers.first.ratePaise > 0) {
-        _rateController.text = CurrencyFormatter.format(widget.workers.first.rateRupees, includeSymbol: false);
-      }
       if (widget.workers.first.machineNumber != null && widget.workers.first.machineNumber!.isNotEmpty) {
         _selectedMachine = widget.workers.first.machineNumber;
       }
@@ -92,28 +86,14 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
     if (_selectedMachine == null && widget.machines.isNotEmpty) {
       _selectedMachine = widget.machines.first;
     }
-
-    _qtyController.addListener(_calculateTotal);
-    _rateController.addListener(_calculateTotal);
   }
 
   @override
   void dispose() {
-    _qtyController.removeListener(_calculateTotal);
-    _rateController.removeListener(_calculateTotal);
     _designController.dispose();
     _qtyController.dispose();
-    _rateController.dispose();
     _notesController.dispose();
     super.dispose();
-  }
-
-  void _calculateTotal() {
-    final qty = double.tryParse(_qtyController.text.trim()) ?? 0.0;
-    final rate = CurrencyFormatter.parseDouble(_rateController.text.trim());
-    setState(() {
-      _totalCalculatedRupees = qty * rate;
-    });
   }
 
   void _onWorkerChanged(int? workerId) {
@@ -121,15 +101,11 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
       _selectedWorkerId = workerId;
       if (workerId != null) {
         final worker = widget.workers.firstWhere((w) => w.id == workerId);
-        if (worker.ratePaise > 0) {
-          _rateController.text = CurrencyFormatter.format(worker.rateRupees, includeSymbol: false);
-        }
         if (worker.machineNumber != null && worker.machineNumber!.isNotEmpty) {
           _selectedMachine = worker.machineNumber;
         }
       }
     });
-    _calculateTotal();
   }
 
   Future<void> _selectDate() async {
@@ -159,9 +135,6 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
     try {
       final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
       final qty = double.parse(_qtyController.text.trim());
-      final rateRupees = CurrencyFormatter.parseDouble(_rateController.text.trim());
-      final ratePaise = CurrencyFormatter.rupeesToPaise(rateRupees);
-      final totalPaise = (qty * ratePaise).round();
 
       final entry = MachineKataiEntry(
         date: dateStr,
@@ -171,8 +144,8 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
         shift: _shift,
         quantity: qty,
         unit: _unit,
-        ratePaise: ratePaise,
-        totalAmountPaise: totalPaise,
+        ratePaise: 0,
+        totalAmountPaise: 0,
         notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
       );
 
@@ -338,66 +311,46 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
                 ),
                 const SizedBox(height: 12),
 
-                // Quantity & Rate Row
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _qtyController,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: InputDecoration(
-                          labelText: '${lang.tr(en: 'Katai Qty', hi: 'कटाई मात्रा')} *',
-                          hintText: 'e.g. 450',
-                          prefixIcon: const Icon(Icons.straighten_rounded),
-                          suffixText: _unit,
-                        ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return lang.tr(en: 'Enter quantity', hi: 'मात्रा भरें');
-                          if (double.tryParse(v.trim()) == null || double.parse(v.trim()) <= 0) {
-                            return lang.tr(en: 'Enter valid number', hi: 'सही संख्या दें');
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _rateController,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: InputDecoration(
-                          labelText: '${lang.tr(en: 'Rate per', hi: 'दर प्रति')} $_unit *',
-                          hintText: '0.00',
-                          prefixIcon: const Icon(Icons.currency_rupee_rounded),
-                        ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) return lang.tr(en: 'Enter rate', hi: 'दर भरें');
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
+                // Production Quantity (Meters / Thaan)
+                TextFormField(
+                  controller: _qtyController,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: '${lang.tr(en: 'Production Output (Meters / Pieces)', hi: 'कटाई उत्पादन (मीटर / थान)')} *',
+                    hintText: 'e.g. 450',
+                    prefixIcon: const Icon(Icons.straighten_rounded),
+                    suffixText: _unit,
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return lang.tr(en: 'Enter quantity', hi: 'मात्रा भरें');
+                    if (double.tryParse(v.trim()) == null || double.parse(v.trim()) <= 0) {
+                      return lang.tr(en: 'Enter valid number', hi: 'सही संख्या दें');
+                    }
+                    return null;
+                  },
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
 
-                // Live Total Calculated Amount Banner
+                // Monthly Salary Basis Notice
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF15803D).withValues(alpha: 0.3)),
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        lang.tr(en: 'Total Katai Wages:', hi: 'कुल कटाई मजदूरी:'),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF15803D)),
-                      ),
-                      Text(
-                        CurrencyFormatter.format(_totalCalculatedRupees),
-                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFF15803D)),
+                      const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF2563EB)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          lang.tr(
+                            en: 'Production tracking only. Karigar compensation is based on Monthly Salary.',
+                            hi: 'मशीन उत्पादन रिकॉर्ड (कारीगर का वेतन मासिक आधार पर तय है)।',
+                          ),
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ],
                   ),

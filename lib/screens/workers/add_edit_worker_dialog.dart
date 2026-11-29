@@ -32,7 +32,7 @@ class _AddEditWorkerDialogState extends State<AddEditWorkerDialog> {
   late TextEditingController _rateController;
   late TextEditingController _notesController;
 
-  String _wageType = 'katai_piece'; // 'katai_piece', 'daily', 'monthly'
+  String _wageType = 'monthly'; // 'monthly', 'daily'
   bool _isSaving = false;
 
   @override
@@ -188,23 +188,19 @@ class _AddEditWorkerDialogState extends State<AddEditWorkerDialog> {
                 ),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
-                  initialValue: _wageType,
+                  initialValue: _wageType == 'katai_piece' ? 'monthly' : _wageType,
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.payments_rounded),
                     contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                   items: [
                     DropdownMenuItem(
-                      value: 'katai_piece',
-                      child: Text(lang.tr(en: 'Per Meter Katai Rate', hi: 'कटाई दर / प्रति मीटर')),
+                      value: 'monthly',
+                      child: Text(lang.tr(en: 'Monthly Salary (मासिक पगार)', hi: 'मासिक पगार (Monthly Salary)')),
                     ),
                     DropdownMenuItem(
                       value: 'daily',
-                      child: Text(lang.tr(en: 'Daily Wage', hi: 'दैनिक हाजिरी')),
-                    ),
-                    DropdownMenuItem(
-                      value: 'monthly',
-                      child: Text(lang.tr(en: 'Monthly Salary', hi: 'मासिक पगार')),
+                      child: Text(lang.tr(en: 'Daily Wage (दैनिक हाजिरी)', hi: 'दैनिक हाजिरी (Daily Wage)')),
                     ),
                   ],
                   onChanged: (val) {
@@ -218,12 +214,10 @@ class _AddEditWorkerDialogState extends State<AddEditWorkerDialog> {
                   controller: _rateController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
-                    labelText: _wageType == 'katai_piece'
-                        ? lang.tr(en: 'Rate per Meter (₹)', hi: 'कटाई दर प्रति मीटर (₹)')
-                        : (_wageType == 'daily'
-                            ? lang.tr(en: 'Daily Rate (₹)', hi: 'प्रति दिन हाजिरी दर (₹)')
-                            : lang.tr(en: 'Monthly Salary (₹)', hi: 'मासिक पगार (₹)')),
-                    hintText: '0.00',
+                    labelText: _wageType == 'daily'
+                        ? lang.tr(en: 'Daily Rate (₹)', hi: 'प्रति दिन हाजिरी दर (₹)')
+                        : lang.tr(en: 'Monthly Salary (₹)', hi: 'मासिक पगार / वेतन (₹)'),
+                    hintText: _wageType == 'daily' ? '500' : '18000',
                     prefixIcon: const Icon(Icons.currency_rupee_rounded),
                   ),
                 ),

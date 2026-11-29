@@ -132,6 +132,15 @@ class DatabaseHelper {
         batch.execute('CREATE INDEX IF NOT EXISTS idx_payment_worker ON ${DatabaseTables.tableWorkerPayments} (worker_id);');
         await batch.commit(noResult: true);
       }
+
+      final attCols = await db.rawQuery('PRAGMA table_info(${DatabaseTables.tableWorkerAttendance});');
+      final attColNames = attCols.map((c) => c['name'] as String).toSet();
+      if (!attColNames.contains('worked_hours')) {
+        await db.execute('ALTER TABLE ${DatabaseTables.tableWorkerAttendance} ADD COLUMN worked_hours REAL DEFAULT 12.0;');
+      }
+      if (!attColNames.contains('leave_hours')) {
+        await db.execute('ALTER TABLE ${DatabaseTables.tableWorkerAttendance} ADD COLUMN leave_hours REAL DEFAULT 0.0;');
+      }
     } catch (_) {}
   }
 

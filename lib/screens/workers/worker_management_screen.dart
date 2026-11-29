@@ -16,6 +16,7 @@ import 'add_edit_worker_dialog.dart';
 import 'record_katai_dialog.dart';
 import 'record_worker_payment_dialog.dart';
 import 'worker_ledger_screen.dart';
+import 'karigar_report_screen.dart';
 
 class WorkerManagementScreen extends StatefulWidget {
   final WorkerRepository? repository;
@@ -43,6 +44,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
   // Tab 0: Attendance State
   DateTime _attendanceDate = DateTime.now();
   Map<int, WorkerAttendance> _attendanceMap = {};
+  Map<int, Map<String, dynamic>> _dailyKataiMap = {};
   Map<String, int> _attendanceStats = {
     'present': 0,
     'absent': 0,
@@ -123,6 +125,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
     final dateStr = DateFormat('yyyy-MM-dd').format(_attendanceDate);
     final list = await _repo.getAttendanceForDate(dateStr);
     final stats = await _repo.getAttendanceSummary(dateStr);
+    final kataiMap = await _repo.getDailyKataiSummaryByWorker(dateStr);
 
     final map = <int, WorkerAttendance>{};
     for (final att in list) {
@@ -133,6 +136,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
       setState(() {
         _attendanceMap = map;
         _attendanceStats = stats;
+        _dailyKataiMap = kataiMap;
       });
     }
   }
@@ -166,10 +170,23 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
   }
 
   // Attendance actions
-  Future<void> _setWorkerAttendance(int workerId, String status) async {
+  Future<void> _setWorkerAttendance(
+    int workerId,
+    String status, {
+    double? workedHours,
+    double? leaveHours,
+    double overtimeHours = 0.0,
+  }) async {
     HapticFeedback.selectionClick();
     final dateStr = DateFormat('yyyy-MM-dd').format(_attendanceDate);
-    await _repo.markAttendance(workerId: workerId, date: dateStr, status: status);
+    await _repo.markAttendance(
+      workerId: workerId,
+      date: dateStr,
+      status: status,
+      workedHours: workedHours,
+      leaveHours: leaveHours,
+      overtimeHours: overtimeHours,
+    );
     await _loadAttendanceData();
   }
 
@@ -192,6 +209,337 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
         ),
       );
     }
+  }
+
+  // 12-Hour Shift Duty Hours Bottom Sheet (Half-Day / Leave Hours Picker)
+  void _showHoursBottomSheet(Worker worker, WorkerAttendance? currentAtt) {
+    final lang = Provider.of<LanguageProvider>(context, listen: false);
+    double workedHours = currentAtt?.workedHours ?? 6.0;
+    double leaveHours = currentAtt?.leaveHours ?? (12.0 - workedHours);
+    double otHours = currentAtt?.overtimeHours ?? 0.0;
+    final dateDisplay = DateFormat('dd MMM yyyy, EEEE').format(_attendanceDate);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final whDisplay = workedHours.toStringAsFixed(workedHours.truncateToDouble() == workedHours ? 0 : 1);
+            final lhDisplay = leaveHours.toStringAsFixed(leaveHours.truncateToDouble() == leaveHours ? 0 : 1);
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Handle
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              worker.name,
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$dateDisplay • ${worker.machineNumber ?? "General"}',
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: Text(
+                          lang.tr(en: '12 Hr Shift Basis', hi: '12 Hr शिफ्ट नियम'),
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  const SizedBox(height: 12),
+
+                  // Quick preset hours chips
+                  Text(
+                    lang.tr(en: 'Quick Duty Hours (Kitne ghante kaam kiya):', hi: 'हाफ डे घंटे चुनें (कितने Hr आए, कितने Hr छुट्टी ली):'),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _buildPresetHoursChip(
+                        label: '6 Hr ड्यूटी (6 Hr छुट्टी)',
+                        worked: 6.0,
+                        currentWorked: workedHours,
+                        onTap: () {
+                          setSheetState(() {
+                            workedHours = 6.0;
+                            leaveHours = 6.0;
+                          });
+                        },
+                      ),
+                      _buildPresetHoursChip(
+                        label: '4 Hr ड्यूटी (8 Hr छुट्टी)',
+                        worked: 4.0,
+                        currentWorked: workedHours,
+                        onTap: () {
+                          setSheetState(() {
+                            workedHours = 4.0;
+                            leaveHours = 8.0;
+                          });
+                        },
+                      ),
+                      _buildPresetHoursChip(
+                        label: '8 Hr ड्यूटी (4 Hr छुट्टी)',
+                        worked: 8.0,
+                        currentWorked: workedHours,
+                        onTap: () {
+                          setSheetState(() {
+                            workedHours = 8.0;
+                            leaveHours = 4.0;
+                          });
+                        },
+                      ),
+                      _buildPresetHoursChip(
+                        label: '10 Hr ड्यूटी (2 Hr छुट्टी)',
+                        worked: 10.0,
+                        currentWorked: workedHours,
+                        onTap: () {
+                          setSheetState(() {
+                            workedHours = 10.0;
+                            leaveHours = 2.0;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 14),
+
+                  // Duty vs Leave Live Badges
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDCFCE7),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFF86EFAC)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                lang.tr(en: 'Worked Hours', hi: 'ड्यूटी आए'),
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$whDisplay Hr',
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF15803D)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEE2E2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFCA5A5)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                lang.tr(en: 'Leave Hours', hi: 'छुट्टी ली'),
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFB91C1C)),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$lhDisplay Hr',
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFB91C1C)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // Interactive Stepper for Fine-tuning
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        lang.tr(en: 'Fine Adjust Hours:', hi: 'घंटे कम या ज्यादा करें:'),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                      ),
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline_rounded, color: Color(0xFF64748B), size: 26),
+                            onPressed: workedHours > 0.5
+                                ? () {
+                                    setSheetState(() {
+                                      workedHours = (workedHours - 0.5).clamp(0.0, 12.0);
+                                      leaveHours = 12.0 - workedHours;
+                                    });
+                                  }
+                                : null,
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFCBD5E1)),
+                            ),
+                            child: Text(
+                              '$whDisplay Hr',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF64748B), size: 26),
+                            onPressed: workedHours < 12.0
+                                ? () {
+                                    setSheetState(() {
+                                      workedHours = (workedHours + 0.5).clamp(0.0, 12.0);
+                                      leaveHours = 12.0 - workedHours;
+                                    });
+                                  }
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Action Buttons
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFDC2626),
+                            side: const BorderSide(color: Color(0xFFFCA5A5)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _setWorkerAttendance(worker.id!, 'absent', workedHours: 0.0, leaveHours: 12.0);
+                          },
+                          child: Text(lang.tr(en: 'Absent (A)', hi: 'अनुपस्थित (A)')),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F172A),
+                            foregroundColor: AppColors.primaryGold,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            final finalStatus = workedHours >= 12.0
+                                ? 'present'
+                                : (workedHours <= 0 ? 'absent' : 'half_day');
+                            _setWorkerAttendance(
+                              worker.id!,
+                              finalStatus,
+                              workedHours: workedHours,
+                              leaveHours: leaveHours,
+                              overtimeHours: otHours,
+                            );
+                          },
+                          child: Text(
+                            lang.tr(en: 'Save Hours', hi: 'हाफ डे घंटे सेव करें'),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildPresetHoursChip({
+    required String label,
+    required double worked,
+    required double currentWorked,
+    required VoidCallback onTap,
+  }) {
+    final isSelected = (worked - currentWorked).abs() < 0.01;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: isSelected ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected ? AppColors.primaryGold : const Color(0xFF334155),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
   }
 
   // Date Shift Helpers
@@ -245,6 +593,17 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.assessment_rounded, color: AppColors.goldLight),
+            tooltip: lang.tr(en: 'Karigar Report', hi: 'कारीगर समग्र रिपोर्ट'),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => KarigarReportScreen(repository: _repo),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, color: AppColors.goldLight),
             tooltip: lang.tr(en: 'Refresh', hi: 'रिफ्रेश करें'),
@@ -637,6 +996,141 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                       ],
                                     ),
                                   ],
+
+                                  // Shift Duty & Leave Hours Indicator (12h basis)
+                                  InkWell(
+                                    onTap: () => _showHoursBottomSheet(worker, currentAtt),
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      margin: const EdgeInsets.only(top: 5),
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: status == 'present'
+                                            ? const Color(0xFFDCFCE7)
+                                            : (status == 'half_day'
+                                                ? const Color(0xFFFEF3C7)
+                                                : (status == 'absent' ? const Color(0xFFFEE2E2) : const Color(0xFFF1F5F9))),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: status == 'present'
+                                              ? const Color(0xFF86EFAC)
+                                              : (status == 'half_day'
+                                                  ? const Color(0xFFFDE68A)
+                                                  : (status == 'absent' ? const Color(0xFFFCA5A5) : const Color(0xFFCBD5E1))),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.timer_outlined,
+                                            size: 11.5,
+                                            color: status == 'present'
+                                                ? const Color(0xFF15803D)
+                                                : (status == 'half_day'
+                                                    ? const Color(0xFFB45309)
+                                                    : (status == 'absent' ? const Color(0xFFB91C1C) : const Color(0xFF64748B))),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            currentAtt != null
+                                                ? currentAtt.hoursDisplay(lang.isHindi)
+                                                : (lang.isHindi ? '12 Hr शिफ्ट (घंटे सेट करें)' : '12 Hr Shift (Set hours)'),
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: status == 'present'
+                                                  ? const Color(0xFF15803D)
+                                                  : (status == 'half_day'
+                                                      ? const Color(0xFFB45309)
+                                                      : (status == 'absent' ? const Color(0xFFB91C1C) : const Color(0xFF475569))),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 3),
+                                          const Icon(Icons.edit_rounded, size: 10, color: Color(0xFF94A3B8)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Same-day Katai Production Display & Quick Action
+                                  Builder(
+                                    builder: (_) {
+                                      final dailyKatai = _dailyKataiMap[worker.id];
+                                      final entriesCount = (dailyKatai?['entriesCount'] as int?) ?? 0;
+                                      final totalQty = (dailyKatai?['totalQty'] as num?)?.toDouble() ?? 0.0;
+
+                                      if (entriesCount > 0) {
+                                        return Container(
+                                          margin: const EdgeInsets.only(top: 4),
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF0FDF4),
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: const Color(0xFFBBF7D0)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.content_cut_rounded, size: 11.5, color: Color(0xFF16A34A)),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  '${lang.tr(en: 'Katai Output', hi: 'आज कटाई')}: ${totalQty.toStringAsFixed(1)} m ($entriesCount ${lang.tr(en: 'entries', hi: 'थान/रिकॉर्ड')})',
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Color(0xFF15803D),
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      } else {
+                                        return InkWell(
+                                          onTap: () async {
+                                            final res = await RecordKataiDialog.show(
+                                              context,
+                                              repository: _repo,
+                                              workers: _workers,
+                                              machines: _machines,
+                                              preselectedWorker: worker,
+                                              initialDate: _attendanceDate,
+                                            );
+                                            if (res == true) {
+                                              _loadAttendanceData();
+                                              _loadKataiData();
+                                              _loadWagesData();
+                                            }
+                                          },
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Container(
+                                            margin: const EdgeInsets.only(top: 4),
+                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFF8FAFC),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(color: const Color(0xFFCBD5E1)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(Icons.add_rounded, size: 12, color: Color(0xFF475569)),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  lang.tr(en: '+ Add Katai for Today', hi: '+ आज की कटाई जोड़ें'),
+                                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                  ),
                                 ],
                               ),
                             ),
@@ -653,27 +1147,30 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   _buildAttendanceSegmentBtn(
-                                    workerId: worker.id!,
+                                    worker: worker,
                                     label: 'P',
                                     targetStatus: 'present',
                                     currentStatus: status,
                                     activeColor: const Color(0xFF16A34A),
+                                    currentAtt: currentAtt,
                                   ),
                                   const SizedBox(width: 3),
                                   _buildAttendanceSegmentBtn(
-                                    workerId: worker.id!,
+                                    worker: worker,
                                     label: 'A',
                                     targetStatus: 'absent',
                                     currentStatus: status,
                                     activeColor: const Color(0xFFDC2626),
+                                    currentAtt: currentAtt,
                                   ),
                                   const SizedBox(width: 3),
                                   _buildAttendanceSegmentBtn(
-                                    workerId: worker.id!,
+                                    worker: worker,
                                     label: 'H',
                                     targetStatus: 'half_day',
                                     currentStatus: status,
                                     activeColor: const Color(0xFFD97706),
+                                    currentAtt: currentAtt,
                                   ),
                                 ],
                               ),
@@ -725,15 +1222,22 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
   }
 
   Widget _buildAttendanceSegmentBtn({
-    required int workerId,
+    required Worker worker,
     required String label,
     required String targetStatus,
     required String currentStatus,
     required Color activeColor,
+    WorkerAttendance? currentAtt,
   }) {
     final isSelected = currentStatus == targetStatus;
     return InkWell(
-      onTap: () => _setWorkerAttendance(workerId, targetStatus),
+      onTap: () {
+        if (targetStatus == 'half_day') {
+          _showHoursBottomSheet(worker, currentAtt);
+        } else {
+          _setWorkerAttendance(worker.id!, targetStatus);
+        }
+      },
       borderRadius: BorderRadius.circular(8),
       child: Container(
         width: 38,
@@ -776,7 +1280,6 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
     final dateDisplay = DateFormat('dd MMM yyyy').format(_kataiDate);
 
     final totalMeters = _kataiEntries.fold<double>(0.0, (acc, e) => acc + e.quantity);
-    final totalAmount = _kataiEntries.fold<double>(0.0, (acc, e) => acc + e.totalAmountRupees);
 
     return Column(
       children: [
@@ -954,18 +1457,18 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                   ),
                 ],
               ),
-              // Total Wages
+              // Active Operators
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    lang.tr(en: 'TOTAL WAGES', hi: 'कुल मजदूरी राशि'),
+                    lang.tr(en: 'OPERATORS', hi: 'सक्रिय ऑपरेटर'),
                     style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    CurrencyFormatter.format(totalAmount),
-                    style: const TextStyle(color: Color(0xFF4ADE80), fontSize: 20, fontWeight: FontWeight.w900),
+                    '${_kataiEntries.map((e) => e.workerId).toSet().length} ${lang.tr(en: 'Active', hi: 'सक्रिय')}',
+                    style: const TextStyle(color: Color(0xFF4ADE80), fontSize: 18, fontWeight: FontWeight.w900),
                   ),
                 ],
               ),
@@ -1106,26 +1609,31 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                             const SizedBox(height: 6),
                             const Divider(height: 1, color: Color(0xFFF1F5F9)),
                             const SizedBox(height: 6),
-                            // Bottom Row: Production Qty and Wages Rate & Total
+                            // Bottom Row: Production Output
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Row(
                                   children: [
+                                    const Icon(Icons.straighten_rounded, size: 16, color: Color(0xFF2563EB)),
+                                    const SizedBox(width: 6),
                                     Text(
                                       '${entry.quantity} ${entry.unit}',
                                       style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: Color(0xFF0F172A)),
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '(@ ₹ ${entry.rateRupees.toStringAsFixed(2)} / ${entry.unit})',
-                                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
-                                    ),
                                   ],
                                 ),
-                                Text(
-                                  CurrencyFormatter.format(entry.totalAmountRupees),
-                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: Color(0xFF15803D)),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                                  ),
+                                  child: Text(
+                                    lang.tr(en: 'Monthly Base Worker', hi: 'मासिक पगार आधारित'),
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF1E40AF)),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1508,7 +2016,16 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                 PopupMenuButton<String>(
                                   icon: const Icon(Icons.more_vert_rounded, size: 20, color: Color(0xFF64748B)),
                                   onSelected: (val) async {
-                                    if (val == 'edit') {
+                                    if (val == 'report') {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => KarigarReportScreen(
+                                            repository: _repo,
+                                            initialWorkerId: worker.id,
+                                          ),
+                                        ),
+                                      );
+                                    } else if (val == 'edit') {
                                       final res = await AddEditWorkerDialog.show(context, _repo, worker);
                                       if (res == true) _initialLoad();
                                     } else if (val == 'delete') {
@@ -1541,6 +2058,16 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                     }
                                   },
                                   itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: 'report',
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.assessment_outlined, size: 18, color: AppColors.primaryNavy),
+                                          const SizedBox(width: 8),
+                                          Text(lang.tr(en: 'Karigar Report', hi: 'हाज़िरी व कटाई रिपोर्ट')),
+                                        ],
+                                      ),
+                                    ),
                                     PopupMenuItem(
                                       value: 'edit',
                                       child: Row(

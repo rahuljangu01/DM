@@ -473,11 +473,14 @@ class PdfService {
 
       final isReceivable = currentBalanceRupees >= 0;
       final text = '''
-🧵 *DM LACE SURAT • खाता बही विवरण*
+🏢 *DM LACE SURAT • खाता बही विवरण*
+━━━━━━━━━━━━━━━━━━━━
 👤 *पार्टी:* $partyName
-💰 *${isReceivable ? "बकाया (लेना)" : "जमा (देना)"}:* ₹ ${CurrencyFormatter.format(currentBalanceRupees.abs())}
+💰 *${isReceivable ? "बकाया (लेना)" : "जमा (देना)"}:* *₹ ${CurrencyFormatter.format(currentBalanceRupees.abs())}*
 📅 *दिनांक:* ${DateFormatter.today()}
-🙏 कृपया संलग्न PDF खाता विवरण देखें।
+━━━━━━━━━━━━━━━━━━━━
+📎 कृपया संलग्न PDF खाता विवरण देखें।
+🙏 *DM Lace Surat* • Textile Market
 ''';
 
       await ShareHelper.shareImageWithText(
