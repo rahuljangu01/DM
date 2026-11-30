@@ -127,64 +127,65 @@ class FirebaseStorageService {
     final fullStoragePath = '$folder/$actualFileName';
     final encodedStoragePath = Uri.encodeComponent(fullStoragePath);
 
-    // Official Google Firebase Storage REST upload endpoint
-    final uploadUrl =
-        'https://firebasestorage.googleapis.com/v0/b/$bucket/o?uploadType=media&name=$encodedStoragePath';
+    final bucketsToTry = [
+      bucket,
+      if (bucket.contains('firebasestorage.app')) '$projectId.appspot.com',
+      if (bucket.contains('appspot.com')) '$projectId.firebasestorage.app',
+    ].toSet().toList();
 
-    try {
-      final response = await client
-          .post(
-            Uri.parse(uploadUrl),
-            headers: {
-              'Content-Type': 'image/jpeg',
-              'Content-Length': bytes.length.toString(),
-            },
-            body: bytes,
-          )
-          .timeout(const Duration(seconds: 15));
+    for (final currentBucket in bucketsToTry) {
+      final uploadUrl =
+          'https://firebasestorage.googleapis.com/v0/b/$currentBucket/o?uploadType=media&name=$encodedStoragePath';
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-        final token = decoded['downloadTokens'] as String?;
-        final name = decoded['name'] as String? ?? fullStoragePath;
-        final encodedName = Uri.encodeComponent(name);
+      try {
+        final response = await client
+            .post(
+              Uri.parse(uploadUrl),
+              headers: {
+                'Content-Type': 'image/jpeg',
+                'Content-Length': bytes.length.toString(),
+              },
+              body: bytes,
+            )
+            .timeout(const Duration(seconds: 12));
 
-        final directUrl = token != null && token.isNotEmpty
-            ? 'https://firebasestorage.googleapis.com/v0/b/$bucket/o/$encodedName?alt=media&token=$token'
-            : 'https://firebasestorage.googleapis.com/v0/b/$bucket/o/$encodedName?alt=media';
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+          final token = decoded['downloadTokens'] as String?;
+          final name = decoded['name'] as String? ?? fullStoragePath;
+          final encodedName = Uri.encodeComponent(name);
 
-        // Also register in Firebase Realtime Database for direct online console viewing
-        _registerInFirebaseDatabase(
-          projectId: projectId,
-          storagePath: fullStoragePath,
-          downloadUrl: directUrl,
-          bytes: bytes,
-        ).catchError((_) => false);
+          final directUrl = token != null && token.isNotEmpty
+              ? 'https://firebasestorage.googleapis.com/v0/b/$currentBucket/o/$encodedName?alt=media&token=$token'
+              : 'https://firebasestorage.googleapis.com/v0/b/$currentBucket/o/$encodedName?alt=media';
 
-        return FirebaseUploadResult(
-          success: true,
-          url: directUrl,
-          storagePath: fullStoragePath,
-          sizeBytes: bytes.length,
-        );
-      } else {
-        // Fallback: If Firebase Storage bucket rules return 403 or 404,
-        // safely store the photo into Firebase Realtime Database Challan Vault
-        return await _fallbackUploadToFirebaseDatabase(
-          projectId: projectId,
-          storagePath: fullStoragePath,
-          bytes: bytes,
-        );
+          // Also register in Firebase Realtime Database
+          _registerInFirebaseDatabase(
+            projectId: projectId,
+            storagePath: fullStoragePath,
+            downloadUrl: directUrl,
+            bytes: bytes,
+          ).catchError((_) => false);
+
+          return FirebaseUploadResult(
+            success: true,
+            url: directUrl,
+            storagePath: fullStoragePath,
+            sizeBytes: bytes.length,
+          );
+        }
+      } catch (e) {
+        if (kDebugMode) print('Firebase Storage upload error for $currentBucket: $e');
       }
-    } catch (e) {
-      if (kDebugMode) print('Firebase Storage upload error: $e');
-      // Offline or network error fallback
-      return _fallbackUploadToFirebaseDatabase(
-        projectId: projectId,
-        storagePath: fullStoragePath,
-        bytes: bytes,
-      );
     }
+
+    // Fallback: If Firebase Storage bucket is not yet enabled or permissions error,
+    // safely store the photo into Firebase Realtime Database
+    return await _fallbackUploadToFirebaseDatabase(
+      projectId: projectId,
+      storagePath: fullStoragePath,
+      bytes: bytes,
+    );
   }
 
   /// Register Challan image in Firebase Realtime Database for direct viewing
@@ -262,13 +263,9 @@ class FirebaseStorageService {
       }
     } catch (_) {}
 
-    // Simulated local success if network offline
-    final simulatedUrl = 'https://firebasestorage.googleapis.com/v0/b/$projectId.firebasestorage.app/o/${Uri.encodeComponent(storagePath)}?alt=media';
-    return FirebaseUploadResult(
-      success: true,
-      url: simulatedUrl,
-      storagePath: storagePath,
-      sizeBytes: bytes.length,
+    return const FirebaseUploadResult(
+      success: false,
+      errorMessage: 'Firebase Storage bucket is not enabled in Firebase Console or network is offline.',
     );
   }
 }
