@@ -30,11 +30,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   // Shop Profile State
   String _firmName = 'DM LACE SURAT';
-  String _ownerName = 'Rahul Jangu';
-  String _phone = '+91 98765 43210';
+  String _ownerName = 'Merchant Owner';
+  String _phone = '';
   String _address = 'Millennium Textile Market, Ring Road, Surat';
-  String _gstin = '24AAACD1234M1Z5';
-  String _upiId = 'dmlace@upi';
+  String _gstin = '';
+  String _upiId = '';
 
   @override
   void initState() {
@@ -653,6 +653,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 }
               },
             ),
+            const Divider(height: 1, indent: 56, color: Color(0xFFF1F5F9)),
+            _buildFreshStartTile(lang),
           ],
         ),
       );
@@ -662,20 +664,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
         color: Colors.white,
         elevation: 0.5,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE2E8F0))),
-        child: ListTile(
-          leading: const Icon(Icons.login_rounded, color: AppColors.primaryNavy),
-          title: Text(lang.isHindi ? 'खाता लॉगिन या नया साइन अप करें' : 'Sign In or Register Account', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          subtitle: Text(lang.isHindi ? 'ईमेल से खाता जोड़ें' : 'Connect email account to secure your data', style: const TextStyle(fontSize: 11.5)),
-          trailing: const Icon(Icons.chevron_right, size: 20),
-          onTap: () async {
-            await Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const AuthScreen()),
-            );
-            _loadShopProfile();
-          },
+        child: Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.login_rounded, color: AppColors.primaryNavy),
+              title: Text(lang.isHindi ? 'खाता लॉगिन या नया साइन अप करें' : 'Sign In or Register Account', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              subtitle: Text(lang.isHindi ? 'ईमेल से खाता जोड़ें' : 'Connect email account to secure your data', style: const TextStyle(fontSize: 11.5)),
+              trailing: const Icon(Icons.chevron_right, size: 20),
+              onTap: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AuthScreen()),
+                );
+                _loadShopProfile();
+              },
+            ),
+            const Divider(height: 1, indent: 56, color: Color(0xFFF1F5F9)),
+            _buildFreshStartTile(lang),
+          ],
         ),
       );
     }
+  }
+
+  Widget _buildFreshStartTile(LanguageProvider lang) {
+    return ListTile(
+      leading: const Icon(Icons.delete_forever_rounded, color: AppColors.payableRed),
+      title: Text(
+        lang.tr(en: 'Fresh Start (Clear All Data)', hi: 'नया शुरू करें (सारा डेटा साफ़ करें)'),
+        style: const TextStyle(fontSize: 13.5, color: AppColors.payableRed, fontWeight: FontWeight.w800),
+      ),
+      subtitle: Text(
+        lang.tr(
+          en: 'Erase all local parties, bills & login to start completely fresh',
+          hi: 'नए सिरे से शुरुआत करने के लिए फ़ोन का सारा पुराना डेटा व खाता हटाएं',
+        ),
+        style: const TextStyle(fontSize: 11),
+      ),
+      onTap: () async {
+        final confirm = await ConfirmationDialog.show(
+          context: context,
+          title: lang.tr(en: 'Erase All Local Data?', hi: 'सारा पुराना डेटा साफ़ करें?'),
+          message: lang.tr(
+            en: 'This will wipe all parties, bills, catalog items, workers, and your saved login on this phone so you can sign up fresh.',
+            hi: 'इससे इस फ़ोन का सारा पुराना बहीखाता, बिल, पार्टियां, कारीगर और पुराना लॉगिन पूरी तरह हट जाएगा और नया साइन अप खुलेगा।',
+          ),
+          confirmText: lang.tr(en: 'Yes, Clear Everything', hi: 'हाँ, सब साफ़ करें'),
+          isDestructive: true,
+        );
+        if (confirm == true) {
+          await AuthService.logout();
+          await DatabaseHelper.instance.resetEverythingForFreshStart();
+          await PinService.disablePin();
+          if (!mounted) return;
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const AuthScreen(initialIsSignUp: true)),
+            (route) => false,
+          );
+        }
+      },
+    );
   }
 
   Widget _buildSectionHeader(String title) {

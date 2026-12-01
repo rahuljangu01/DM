@@ -265,4 +265,17 @@ class DatabaseHelper {
       await txn.execute('PRAGMA foreign_keys = ON;');
     });
   }
+
+  /// Complete wipe including auth accounts, settings, and PIN for a 100% fresh start
+  Future<void> resetEverythingForFreshStart() async {
+    await wipeDatabase();
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(DatabaseTables.tableAppUsers);
+      await txn.delete(
+        DatabaseTables.tableAppSettings,
+        where: "setting_key LIKE 'auth_%' OR setting_key LIKE 'pin_%' OR setting_key LIKE 'shop_%' OR setting_key LIKE 'owner_%'",
+      );
+    });
+  }
 }

@@ -4,10 +4,6 @@ import 'package:http/http.dart' as http;
 import 'backup_service.dart';
 
 class CloudAuthService {
-  static const String cloudName = 'a9zkyw5b';
-  static const String uploadPreset = 'dm_slips';
-  static const String _uploadUrl = 'https://api.cloudinary.com/v1_1/$cloudName/raw/upload';
-  static const String _downloadBaseUrl = 'https://res.cloudinary.com/$cloudName/raw/upload';
   static const String defaultSupabaseUrl = 'https://rzgipazkqeszpvzezbzi.supabase.co';
   static const String defaultSupabaseAnonKey =
       'sb_publishable_qXw3RlwHFPsgridLimzESg_OmoO_zrS';
@@ -15,10 +11,13 @@ class CloudAuthService {
   @visibleForTesting
   static http.Client? testClient;
 
-  // In-memory cache for offline resilience and fast testing
+  @visibleForTesting
+  static bool enableTestMemoryCache = false;
+
+  // In-memory cache used strictly when enabled in unit tests
   static final Map<String, Map<String, dynamic>> _inMemoryCloudCache = {};
 
-  /// Sanitize email for Cloudinary public_id & Supabase user key
+  /// Sanitize email for Supabase user_key
   static String sanitizeEmail(String email) {
     return email
         .toLowerCase()
@@ -30,13 +29,12 @@ class CloudAuthService {
         .replaceAll(RegExp(r'[^a-z0-9_]'), '');
   }
 
-  /// Save user credentials and profile to the online cloud database (Supabase + Cloudinary)
+  /// Save user credentials and profile strictly to Supabase `users` table
   static Future<bool> saveUserToCloud(Map<String, dynamic> userMap, {http.Client? client}) async {
     final email = userMap['email'] as String? ?? '';
     if (email.isEmpty) return false;
 
     final sanitized = sanitizeEmail(email);
-    final publicId = 'user_$sanitized';
     final httpClient = client ?? testClient ?? http.Client();
 
     final userPayload = {
@@ -50,12 +48,13 @@ class CloudAuthService {
       'last_login_at': DateTime.now().toIso8601String(),
     };
 
-    _inMemoryCloudCache[sanitized] = Map<String, dynamic>.from(userPayload);
+    if (enableTestMemoryCache) {
+      _inMemoryCloudCache[sanitized] = Map<String, dynamic>.from(userPayload);
+    }
 
-    bool supabaseSuccess = false;
     try {
       final res = await httpClient.post(
-        Uri.parse('$defaultSupabaseUrl/rest/v1/users'),
+        Uri.parse('$defaultSupabaseUrl/rest/v1/users?on_conflict=user_key'),
         headers: {
           'apikey': defaultSupabaseAnonKey,
           'Authorization': 'Bearer $defaultSupabaseAnonKey',
@@ -69,41 +68,19 @@ class CloudAuthService {
           }
         ]),
       ).timeout(const Duration(seconds: 8));
-      supabaseSuccess = res.statusCode == 200 || res.statusCode == 201;
+      return res.statusCode == 200 || res.statusCode == 201;
     } catch (e) {
       if (kDebugMode) print('Supabase saveUser error: $e');
+      return false;
     }
-
-    bool cloudinarySuccess = false;
-    try {
-      final jsonPayload = jsonEncode(userPayload);
-      final base64Content = base64Encode(utf8.encode(jsonPayload));
-      final fileDataUri = 'data:text/plain;base64,$base64Content';
-
-      final res = await httpClient.post(
-        Uri.parse(_uploadUrl),
-        body: {
-          'file': fileDataUri,
-          'upload_preset': uploadPreset,
-          'public_id': publicId,
-        },
-      ).timeout(const Duration(seconds: 8));
-
-      cloudinarySuccess = res.statusCode == 200 || res.statusCode == 201;
-    } catch (e) {
-      if (kDebugMode) print('CloudAuthService.saveUserToCloud error: $e');
-    }
-
-    return supabaseSuccess || cloudinarySuccess;
   }
 
-  /// Fetch user credentials from online cloud database (checks Supabase first, falls back to Cloudinary)
+  /// Fetch user credentials strictly from Supabase `users` table (no legacy Cloudinary data)
   static Future<Map<String, dynamic>?> fetchUserFromCloud(String email, {http.Client? client}) async {
     if (email.trim().isEmpty) return null;
     final sanitized = sanitizeEmail(email);
     final httpClient = client ?? testClient ?? http.Client();
 
-    // 1. Try Supabase Database
     try {
       final url = '$defaultSupabaseUrl/rest/v1/users?user_key=eq.$sanitized&select=*';
       final res = await httpClient.get(
@@ -124,33 +101,14 @@ class CloudAuthService {
       if (kDebugMode) print('Supabase fetchUser error: $e');
     }
 
-    // 2. Fallback to Cloudinary raw JSON
-    try {
-      final publicId = 'user_$sanitized';
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final url = '$_downloadBaseUrl/$publicId?t=$timestamp';
-
-      final res = await httpClient.get(Uri.parse(url)).timeout(const Duration(seconds: 6));
-      if (res.statusCode == 200 && res.body.isNotEmpty) {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map<String, dynamic>) {
-          // Sync it back to Supabase for future fast access
-          saveUserToCloud(decoded, client: httpClient).catchError((_) => false);
-          return decoded;
-        }
-      }
-    } catch (e) {
-      if (kDebugMode) print('CloudAuthService.fetchUserFromCloud error: $e');
-    }
-
-    if (_inMemoryCloudCache.containsKey(sanitized)) {
+    if (enableTestMemoryCache && _inMemoryCloudCache.containsKey(sanitized)) {
       return _inMemoryCloudCache[sanitized];
     }
 
     return null;
   }
 
-  /// Backup full shop database (bills, parties, items) to cloud under user's email
+  /// Backup full shop database strictly to Supabase `backups` table under user's email
   static Future<bool> saveBackupToCloud(String email) async {
     if (email.trim().isEmpty) return false;
     final sanitized = sanitizeEmail(email);
@@ -158,40 +116,22 @@ class CloudAuthService {
 
     try {
       final backupJson = await BackupService().createBackupJson();
-
-      // Supabase cloud backup
-      try {
-        await httpClient.post(
-          Uri.parse('$defaultSupabaseUrl/rest/v1/backups'),
-          headers: {
-            'apikey': defaultSupabaseAnonKey,
-            'Authorization': 'Bearer $defaultSupabaseAnonKey',
-            'Content-Type': 'application/json',
-            'Prefer': 'resolution=merge-duplicates',
-          },
-          body: jsonEncode([
-            {
-              'user_key': sanitized,
-              'backup_json': backupJson,
-              'updated_at': DateTime.now().toIso8601String(),
-            }
-          ]),
-        ).timeout(const Duration(seconds: 10));
-      } catch (_) {}
-
-      // Cloudinary backup
-      final publicId = 'backup_$sanitized';
-      final base64Content = base64Encode(utf8.encode(backupJson));
-      final fileDataUri = 'data:text/plain;base64,$base64Content';
-
       final res = await httpClient.post(
-        Uri.parse(_uploadUrl),
-        body: {
-          'file': fileDataUri,
-          'upload_preset': uploadPreset,
-          'public_id': publicId,
+        Uri.parse('$defaultSupabaseUrl/rest/v1/backups?on_conflict=user_key'),
+        headers: {
+          'apikey': defaultSupabaseAnonKey,
+          'Authorization': 'Bearer $defaultSupabaseAnonKey',
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates',
         },
-      ).timeout(const Duration(seconds: 12));
+        body: jsonEncode([
+          {
+            'user_key': sanitized,
+            'backup_json': backupJson,
+            'updated_at': DateTime.now().toIso8601String(),
+          }
+        ]),
+      ).timeout(const Duration(seconds: 10));
 
       return res.statusCode == 200 || res.statusCode == 201;
     } catch (e) {
@@ -200,13 +140,12 @@ class CloudAuthService {
     }
   }
 
-  /// Restore full shop database from cloud if available
+  /// Restore full shop database strictly from Supabase `backups` table
   static Future<bool> restoreBackupFromCloud(String email) async {
     if (email.trim().isEmpty) return false;
     final sanitized = sanitizeEmail(email);
     final httpClient = testClient ?? http.Client();
 
-    // 1. Try Supabase backup first
     try {
       final url = '$defaultSupabaseUrl/rest/v1/backups?user_key=eq.$sanitized&select=backup_json';
       final res = await httpClient.get(
@@ -222,29 +161,13 @@ class CloudAuthService {
         if (list is List && list.isNotEmpty && list.first is Map && list.first['backup_json'] != null) {
           final backupJson = list.first['backup_json'] as String;
           final backupService = BackupService();
-          final success = await backupService.restoreBackup(backupJson);
-          if (success) return true;
+          return await backupService.restoreBackup(backupJson);
         }
       }
     } catch (e) {
       if (kDebugMode) print('Supabase restoreBackup error: $e');
     }
 
-    // 2. Fallback to Cloudinary backup
-    final publicId = 'backup_$sanitized';
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final url = '$_downloadBaseUrl/$publicId?t=$timestamp';
-
-    try {
-      final res = await httpClient.get(Uri.parse(url)).timeout(const Duration(seconds: 8));
-      if (res.statusCode == 200 && res.body.isNotEmpty) {
-        final backupService = BackupService();
-        final success = await backupService.restoreBackup(res.body);
-        return success;
-      }
-    } catch (e) {
-      if (kDebugMode) print('CloudAuthService.restoreBackupFromCloud error: $e');
-    }
     return false;
   }
 }

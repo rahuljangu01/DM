@@ -16,6 +16,7 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     DatabaseHelper.resetForTesting(null, inMemoryDatabasePath);
+    CloudAuthService.enableTestMemoryCache = true;
   });
 
   group('CloudAuthService Tests', () {
@@ -77,6 +78,15 @@ void main() {
       expect(calls.any((c) => c.startsWith('POST /rest/v1/deleted_parties')), isTrue);
       expect(calls.any((c) => c.startsWith('POST /rest/v1/deleted_records')), isTrue);
       expect(calls.any((c) => c.startsWith('DELETE /rest/v1/parties?id=eq.42')), isTrue);
+    });
+
+    test('resetEverythingForFreshStart clears all users and auth settings', () async {
+      final db = await DatabaseHelper.instance.database;
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      final users = await db.query('app_users');
+      final authKeys = await db.query('app_settings', where: "setting_key LIKE 'auth_%'");
+      expect(users, isEmpty);
+      expect(authKeys, isEmpty);
     });
   });
 }
