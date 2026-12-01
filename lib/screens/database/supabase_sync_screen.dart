@@ -602,7 +602,71 @@ CREATE TABLE IF NOT EXISTS public.transactions (
   PRIMARY KEY (id, user_id)
 );
 
--- 10. Deleted Records (Recycle Bin with full details & 🔴 indicator)
+-- 10. Deleted Archive Collections (Removed items move here cleanly)
+CREATE TABLE IF NOT EXISTS public.deleted_parties (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  name TEXT,
+  type TEXT,
+  phone TEXT,
+  address TEXT,
+  current_balance_paise BIGINT DEFAULT 0,
+  details_json TEXT,
+  deleted_at TEXT,
+  PRIMARY KEY (id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.deleted_documents (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  doc_number TEXT,
+  doc_type TEXT,
+  party_id BIGINT,
+  doc_date TEXT,
+  grand_total_paise BIGINT DEFAULT 0,
+  details_json TEXT,
+  deleted_at TEXT,
+  PRIMARY KEY (id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.deleted_catalog_items (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  design_code TEXT,
+  item_name TEXT,
+  category TEXT,
+  selling_rate_paise BIGINT DEFAULT 0,
+  image_url TEXT,
+  details_json TEXT,
+  deleted_at TEXT,
+  PRIMARY KEY (id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.deleted_workers (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  name TEXT,
+  phone TEXT,
+  machine_number TEXT,
+  rate_paise BIGINT DEFAULT 0,
+  details_json TEXT,
+  deleted_at TEXT,
+  PRIMARY KEY (id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.deleted_transactions (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  party_id BIGINT,
+  transaction_type TEXT,
+  amount_paise BIGINT DEFAULT 0,
+  transaction_date TEXT,
+  details_json TEXT,
+  deleted_at TEXT,
+  PRIMARY KEY (id, user_id)
+);
+
+-- 11. Deleted Records Master Index
 CREATE TABLE IF NOT EXISTS public.deleted_records (
   id BIGSERIAL PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -618,7 +682,7 @@ CREATE TABLE IF NOT EXISTS public.deleted_records (
   UNIQUE (user_id, entity_type, entity_id)
 );
 
--- 11. Full Shop JSON Backups Table
+-- 12. Full Shop JSON Backups Table
 CREATE TABLE IF NOT EXISTS public.backups (
   user_key TEXT PRIMARY KEY,
   backup_json TEXT,

@@ -110,6 +110,18 @@ class InventoryRepository {
 
   Future<void> deleteItems(List<int> ids) async {
     if (ids.isEmpty) return;
+    for (final id in ids) {
+      final item = await getItemById(id);
+      if (item != null) {
+        SupabaseService().archiveDeletedRecord(
+          entityType: 'catalog',
+          entityId: id,
+          title: item.designCode,
+          subtitle: item.itemName,
+          data: item.toMap(),
+        ).catchError((_) => false);
+      }
+    }
     final db = await _dbHelper.database;
     final placeholders = List.filled(ids.length, '?').join(',');
     await db.rawUpdate(

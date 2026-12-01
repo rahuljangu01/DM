@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -6,7 +5,6 @@ import '../../core/constants/app_colors.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/database/database_tables.dart';
 import '../../core/localization/language_provider.dart';
-import '../../models/party.dart';
 import '../../repositories/party_repository.dart';
 import '../../widgets/empty_state.dart';
 
@@ -51,22 +49,18 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
     final db = await _dbHelper.database;
     final id = record['id'] as int;
     final entityType = record['entity_type'] as String;
-    final jsonStr = record['details_json'] as String;
 
     try {
       if (entityType == 'party') {
-        final data = jsonDecode(jsonStr) as Map<String, dynamic>;
-        data.remove('id');
-        data['is_archived'] = 0;
-        await _partyRepo.insertParty(Party.fromMap(data));
+        await _partyRepo.restorePartyFromTrash(id);
+      } else {
+        await db.update(
+          DatabaseTables.tableDeletedRecords,
+          {'is_restored': 1},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
       }
-
-      await db.update(
-        DatabaseTables.tableDeletedRecords,
-        {'is_restored': 1},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
 
       _loadDeletedRecords();
 

@@ -284,6 +284,7 @@ class WorkerRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+    SupabaseService().deleteCloudRow(table: 'machine_katai', id: id).catchError((_) => false);
     await recalculateWorkerBalance(workerId);
     return count;
   }
@@ -372,6 +373,7 @@ class WorkerRepository {
     final workerId = row.first['worker_id'] as int;
 
     final count = await db.delete(DatabaseTables.tableWorkerPayments, where: 'id = ?', whereArgs: [id]);
+    SupabaseService().deleteCloudRow(table: 'worker_payments', id: id).catchError((_) => false);
     await recalculateWorkerBalance(workerId);
     return count;
   }

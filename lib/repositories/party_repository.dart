@@ -186,18 +186,43 @@ class PartyRepository {
     );
     if (res.isEmpty) return false;
     final row = res.first;
+    final entityId = row['entity_id'] as int;
     final jsonStr = row['details_json'] as String;
     final data = jsonDecode(jsonStr) as Map<String, dynamic>;
-    data.remove('id');
-    data['is_archived'] = 0;
-    final newId = await insertParty(Party.fromMap(data));
+
+    final existing = await getPartyById(entityId);
+    int restoredId;
+    if (existing != null) {
+      await db.update(
+        DatabaseTables.tableParties,
+        {'is_archived': 0, 'updated_at': DateTime.now().toIso8601String()},
+        where: 'id = ?',
+        whereArgs: [entityId],
+      );
+      await recalculatePartyBalance(entityId);
+      restoredId = entityId;
+    } else {
+      data.remove('id');
+      data['is_archived'] = 0;
+      restoredId = await insertParty(Party.fromMap(data));
+    }
+
     await db.update(
       DatabaseTables.tableDeletedRecords,
       {'is_restored': 1},
       where: 'id = ?',
       whereArgs: [recordId],
     );
-    return newId > 0;
+
+    final partyObj = await getPartyById(restoredId);
+    if (partyObj != null) {
+      SupabaseService().restoreCloudRecord(
+        entityType: 'party',
+        entityId: entityId,
+        activeData: partyObj.toMap(),
+      ).catchError((_) => false);
+    }
+    return restoredId > 0;
   }
 
   /// Recalculates live party balance based on opening balance, bills, and payments

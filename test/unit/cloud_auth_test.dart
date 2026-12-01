@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dm_lace_surat/core/database/database_helper.dart';
 import 'package:dm_lace_surat/core/security/auth_service.dart';
@@ -51,6 +54,29 @@ void main() {
       final syncService = SupabaseService();
       final result = await syncService.syncAllToCloud();
       expect(result.success, isTrue);
+    });
+
+    test('archiveDeletedRecord moves deleted party out of parties into deleted_parties', () async {
+      final calls = <String>[];
+      SupabaseService.testClient = MockClient((request) async {
+        calls.add('${request.method} ${request.url.path}?${request.url.query}');
+        return http.Response(jsonEncode([]), 200);
+      });
+
+      addTearDown(() => SupabaseService.testClient = null);
+
+      final ok = await SupabaseService().archiveDeletedRecord(
+        entityType: 'party',
+        entityId: 42,
+        title: 'Deleted Party',
+        subtitle: '9825012345',
+        data: {'id': 42, 'name': 'Deleted Party', 'phone': '9825012345', 'type': 'customer'},
+      );
+
+      expect(ok, isTrue);
+      expect(calls.any((c) => c.startsWith('POST /rest/v1/deleted_parties')), isTrue);
+      expect(calls.any((c) => c.startsWith('POST /rest/v1/deleted_records')), isTrue);
+      expect(calls.any((c) => c.startsWith('DELETE /rest/v1/parties?id=eq.42')), isTrue);
     });
   });
 }

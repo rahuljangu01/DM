@@ -390,14 +390,43 @@ class SupabaseService {
       }
     }
 
+    Future<void> deleteIdsFromTable(String table, List<dynamic> ids) async {
+      if (ids.isEmpty) return;
+      try {
+        final idList = ids.map((e) => e.toString()).toSet().join(',');
+        await client
+            .delete(
+              Uri.parse('$supabaseUrl/rest/v1/$table?user_id=eq.$userKey&id=in.($idList)'),
+              headers: _buildHeaders(anonKey),
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        if (kDebugMode) print('Supabase delete from $table failed: $e');
+      }
+    }
+
+    Map<String, dynamic> decodeDetails(dynamic raw) {
+      if (raw is String && raw.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(raw);
+          if (parsed is Map<String, dynamic>) return parsed;
+        } catch (_) {}
+      }
+      return {};
+    }
+
     try {
       // 1. Sync User Profile
       await postTable('users', [userProfile], onConflict: 'user_key');
 
-      // 2. Sync Parties with user_id and active/deleted status
-      final partiesPayload = parties.map((p) {
+      // 2. Sync Parties: ONLY active parties stay in `parties`; deleted/archived move to `deleted_parties`
+      final activePartiesPayload = <Map<String, dynamic>>[];
+      final deletedPartiesPayload = <Map<String, dynamic>>[];
+      final deletedPartyIds = <dynamic>[];
+
+      for (final p in parties) {
         final isArchived = (p['is_archived'] as int?) == 1;
-        return {
+        final row = {
           'id': p['id'],
           'user_id': userKey,
           'name': p['name'],
@@ -412,18 +441,59 @@ class SupabaseService {
           'notes': p['notes'],
           'is_archived': p['is_archived'] ?? 0,
           'is_deleted': isArchived,
-          'status': isArchived ? '🔴 DELETED (हटाया गया)' : 'ACTIVE',
+          'status': isArchived ? '🔴 DELETED' : 'ACTIVE',
           'created_at': p['created_at'] ?? nowStr,
           'updated_at': p['updated_at'] ?? nowStr,
         };
-      }).toList();
-
-      if (await postTable('parties', partiesPayload, onConflict: 'id,user_id')) {
-        syncedParties = partiesPayload.length;
+        if (isArchived) {
+          deletedPartyIds.add(p['id']);
+          deletedPartiesPayload.add({
+            'id': p['id'],
+            'user_id': userKey,
+            'name': p['name'],
+            'type': p['type'] ?? 'customer',
+            'phone': p['phone'],
+            'address': p['address'],
+            'current_balance_paise': p['current_balance_paise'] ?? 0,
+            'details_json': jsonEncode(p),
+            'deleted_at': p['updated_at'] ?? nowStr,
+          });
+        } else {
+          activePartiesPayload.add(row);
+        }
       }
 
-      // 3. Sync Documents (Bills & Challans) & Upload Missing Slip Photos
-      final docsPayload = <Map<String, dynamic>>[];
+      // Also include hard-deleted parties from deleted_records
+      for (final dr in deletedRecords.where((r) => r['entity_type'] == 'party' && (r['is_restored'] ?? 0) == 0)) {
+        final eid = dr['entity_id'];
+        deletedPartyIds.add(eid);
+        final details = decodeDetails(dr['details_json']);
+        if (!deletedPartiesPayload.any((x) => x['id'] == eid)) {
+          deletedPartiesPayload.add({
+            'id': eid,
+            'user_id': userKey,
+            'name': details['name'] ?? dr['title'],
+            'type': details['type'] ?? 'customer',
+            'phone': details['phone'] ?? dr['subtitle'],
+            'address': details['address'],
+            'current_balance_paise': details['current_balance_paise'] ?? 0,
+            'details_json': dr['details_json'] ?? '{}',
+            'deleted_at': dr['deleted_at'] ?? nowStr,
+          });
+        }
+      }
+
+      if (await postTable('parties', activePartiesPayload, onConflict: 'id,user_id')) {
+        syncedParties = activePartiesPayload.length;
+      }
+      await postTable('deleted_parties', deletedPartiesPayload, onConflict: 'id,user_id');
+      await deleteIdsFromTable('parties', deletedPartyIds);
+
+      // 3. Sync Documents (Bills & Challans): ONLY active in `documents`; cancelled/deleted in `deleted_documents`
+      final activeDocsPayload = <Map<String, dynamic>>[];
+      final deletedDocsPayload = <Map<String, dynamic>>[];
+      final deletedDocIds = <dynamic>[];
+
       for (final d in documents) {
         final isCancelled = (d['is_cancelled'] as int?) == 1;
         final isChallan = d['doc_type'] == 'challan' ||
@@ -433,7 +503,8 @@ class SupabaseService {
         final imgPath = d['image_path'] as String?;
         final docNum = (d['doc_number'] as String?) ?? 'DOC_${d['id']}';
 
-        if ((imageUrl == null || imageUrl.isEmpty || imageUrl.contains('firebasestorage')) &&
+        if (!isCancelled &&
+            (imageUrl == null || imageUrl.isEmpty || imageUrl.contains('firebasestorage')) &&
             imgPath != null &&
             imgPath.isNotEmpty) {
           try {
@@ -464,52 +535,92 @@ class SupabaseService {
           } catch (_) {}
         }
 
-        if (imageUrl != null && imageUrl.isNotEmpty) syncedSlipImages++;
-        if (isChallan) {
-          syncedChallans++;
+        if (isCancelled) {
+          deletedDocIds.add(d['id']);
+          deletedDocsPayload.add({
+            'id': d['id'],
+            'user_id': userKey,
+            'doc_number': d['doc_number'],
+            'doc_type': d['doc_type'],
+            'party_id': d['party_id'],
+            'doc_date': d['doc_date'],
+            'grand_total_paise': d['grand_total_paise'] ?? 0,
+            'details_json': jsonEncode(d),
+            'deleted_at': nowStr,
+          });
         } else {
-          syncedBills++;
+          if (imageUrl != null && imageUrl.isNotEmpty) syncedSlipImages++;
+          if (isChallan) {
+            syncedChallans++;
+          } else {
+            syncedBills++;
+          }
+          activeDocsPayload.add({
+            'id': d['id'],
+            'user_id': userKey,
+            'doc_number': d['doc_number'],
+            'doc_type': d['doc_type'],
+            'trade_type': d['trade_type'] ?? 'sale',
+            'party_id': d['party_id'],
+            'doc_date': d['doc_date'],
+            'due_date': d['due_date'],
+            'subtotal_paise': d['subtotal_paise'] ?? 0,
+            'discount_paise': d['discount_paise'] ?? 0,
+            'tax_paise': d['tax_paise'] ?? 0,
+            'grand_total_paise': d['grand_total_paise'] ?? 0,
+            'paid_amount_paise': d['paid_amount_paise'] ?? 0,
+            'remaining_balance_paise': d['remaining_balance_paise'] ?? 0,
+            'payment_status': d['payment_status'] ?? 'unpaid',
+            'is_converted_from_challan': d['is_converted_from_challan'] ?? 0,
+            'original_challan_id': d['original_challan_id'],
+            'is_cancelled': d['is_cancelled'] ?? 0,
+            'image_path': d['image_path'],
+            'image_url': imageUrl,
+            'notes': d['notes'],
+            'is_deleted': false,
+            'status': 'ACTIVE',
+            'created_at': d['created_at'] ?? nowStr,
+          });
         }
-
-        docsPayload.add({
-          'id': d['id'],
-          'user_id': userKey,
-          'doc_number': d['doc_number'],
-          'doc_type': d['doc_type'],
-          'trade_type': d['trade_type'] ?? 'sale',
-          'party_id': d['party_id'],
-          'doc_date': d['doc_date'],
-          'due_date': d['due_date'],
-          'subtotal_paise': d['subtotal_paise'] ?? 0,
-          'discount_paise': d['discount_paise'] ?? 0,
-          'tax_paise': d['tax_paise'] ?? 0,
-          'grand_total_paise': d['grand_total_paise'] ?? 0,
-          'paid_amount_paise': d['paid_amount_paise'] ?? 0,
-          'remaining_balance_paise': d['remaining_balance_paise'] ?? 0,
-          'payment_status': d['payment_status'] ?? 'unpaid',
-          'is_converted_from_challan': d['is_converted_from_challan'] ?? 0,
-          'original_challan_id': d['original_challan_id'],
-          'is_cancelled': d['is_cancelled'] ?? 0,
-          'image_path': d['image_path'],
-          'image_url': imageUrl,
-          'notes': d['notes'],
-          'is_deleted': isCancelled,
-          'status': isCancelled ? '🔴 CANCELLED / DELETED (रद्द/हटाया गया)' : 'ACTIVE',
-          'created_at': d['created_at'] ?? nowStr,
-        });
       }
 
-      await postTable('documents', docsPayload, onConflict: 'id,user_id');
+      for (final dr in deletedRecords.where((r) =>
+          (r['entity_type'] == 'bill' || r['entity_type'] == 'challan') && (r['is_restored'] ?? 0) == 0)) {
+        final eid = dr['entity_id'];
+        deletedDocIds.add(eid);
+        final details = decodeDetails(dr['details_json']);
+        if (!deletedDocsPayload.any((x) => x['id'] == eid)) {
+          deletedDocsPayload.add({
+            'id': eid,
+            'user_id': userKey,
+            'doc_number': details['doc_number'] ?? dr['title'],
+            'doc_type': details['doc_type'] ?? dr['entity_type'],
+            'party_id': details['party_id'],
+            'doc_date': details['doc_date'],
+            'grand_total_paise': details['grand_total_paise'] ?? 0,
+            'details_json': dr['details_json'] ?? '{}',
+            'deleted_at': dr['deleted_at'] ?? nowStr,
+          });
+        }
+      }
 
-      // 4. Sync Catalog Items & Upload Missing Design Photos
-      final catalogPayload = <Map<String, dynamic>>[];
+      await postTable('documents', activeDocsPayload, onConflict: 'id,user_id');
+      await postTable('deleted_documents', deletedDocsPayload, onConflict: 'id,user_id');
+      await deleteIdsFromTable('documents', deletedDocIds);
+
+      // 4. Sync Catalog Items: ONLY active in `catalog_items`; deleted in `deleted_catalog_items`
+      final activeCatalogPayload = <Map<String, dynamic>>[];
+      final deletedCatalogPayload = <Map<String, dynamic>>[];
+      final deletedCatalogIds = <dynamic>[];
+
       for (final c in catalog) {
         final isInactive = (c['is_active'] as int?) == 0;
         String? imageUrl = c['image_url'] as String?;
         final imgPath = c['image_path'] as String?;
         final code = (c['design_code'] as String?) ?? 'DM_${c['id']}';
 
-        if ((imageUrl == null || imageUrl.isEmpty || imageUrl.contains('firebasestorage')) &&
+        if (!isInactive &&
+            (imageUrl == null || imageUrl.isEmpty || imageUrl.contains('firebasestorage')) &&
             imgPath != null &&
             imgPath.isNotEmpty) {
           try {
@@ -528,62 +639,99 @@ class SupabaseService {
           } catch (_) {}
         }
 
-        catalogPayload.add({
-          'id': c['id'],
-          'user_id': userKey,
-          'design_code': c['design_code'],
-          'item_name': c['item_name'],
-          'unit': c['unit'] ?? 'meter',
-          'opening_quantity': c['opening_quantity'] ?? 0,
-          'purchase_quantity': c['purchase_quantity'] ?? 0,
-          'sales_quantity': c['sales_quantity'] ?? 0,
-          'current_stock': c['current_stock'] ?? 0,
-          'purchase_rate_paise': c['purchase_rate_paise'] ?? 0,
-          'selling_rate_paise': c['selling_rate_paise'] ?? 0,
-          'low_stock_warning_qty': c['low_stock_warning_qty'] ?? 50,
-          'is_active': c['is_active'] ?? 1,
-          'category': c['category'],
-          'width': c['width'],
-          'colors': c['colors'],
-          'image_path': c['image_path'],
-          'image_url': imageUrl,
-          'description': c['description'],
-          'is_deleted': isInactive,
-          'status': isInactive ? '🔴 DELETED / ARCHIVED (हटाया गया)' : 'ACTIVE',
-          'created_at': c['created_at'] ?? nowStr,
-        });
+        if (isInactive) {
+          deletedCatalogIds.add(c['id']);
+          deletedCatalogPayload.add({
+            'id': c['id'],
+            'user_id': userKey,
+            'design_code': c['design_code'],
+            'item_name': c['item_name'],
+            'category': c['category'],
+            'selling_rate_paise': c['selling_rate_paise'] ?? 0,
+            'image_url': imageUrl,
+            'details_json': jsonEncode(c),
+            'deleted_at': nowStr,
+          });
+        } else {
+          activeCatalogPayload.add({
+            'id': c['id'],
+            'user_id': userKey,
+            'design_code': c['design_code'],
+            'item_name': c['item_name'],
+            'unit': c['unit'] ?? 'meter',
+            'opening_quantity': c['opening_quantity'] ?? 0,
+            'purchase_quantity': c['purchase_quantity'] ?? 0,
+            'sales_quantity': c['sales_quantity'] ?? 0,
+            'current_stock': c['current_stock'] ?? 0,
+            'purchase_rate_paise': c['purchase_rate_paise'] ?? 0,
+            'selling_rate_paise': c['selling_rate_paise'] ?? 0,
+            'low_stock_warning_qty': c['low_stock_warning_qty'] ?? 50,
+            'is_active': 1,
+            'category': c['category'],
+            'width': c['width'],
+            'colors': c['colors'],
+            'image_path': c['image_path'],
+            'image_url': imageUrl,
+            'description': c['description'],
+            'is_deleted': false,
+            'status': 'ACTIVE',
+            'created_at': c['created_at'] ?? nowStr,
+          });
+        }
       }
 
-      if (await postTable('catalog_items', catalogPayload, onConflict: 'id,user_id')) {
-        syncedCatalog = catalogPayload.length;
+      if (await postTable('catalog_items', activeCatalogPayload, onConflict: 'id,user_id')) {
+        syncedCatalog = activeCatalogPayload.length;
       }
+      await postTable('deleted_catalog_items', deletedCatalogPayload, onConflict: 'id,user_id');
+      await deleteIdsFromTable('catalog_items', deletedCatalogIds);
 
-      // 5. Sync Workers (Karigars)
-      final workersPayload = workers.map((w) {
+      // 5. Sync Workers (Karigars): ONLY active in `workers`; deleted in `deleted_workers`
+      final activeWorkersPayload = <Map<String, dynamic>>[];
+      final deletedWorkersPayload = <Map<String, dynamic>>[];
+      final deletedWorkerIds = <dynamic>[];
+
+      for (final w in workers) {
         final isInactive = (w['is_active'] as int?) == 0;
-        return {
-          'id': w['id'],
-          'user_id': userKey,
-          'name': w['name'],
-          'phone': w['phone'],
-          'machine_number': w['machine_number'],
-          'wage_type': w['wage_type'] ?? 'monthly_salary',
-          'rate_paise': w['rate_paise'] ?? 0,
-          'opening_balance_paise': w['opening_balance_paise'] ?? 0,
-          'balance_type': w['balance_type'] ?? 'payable',
-          'current_balance_paise': w['current_balance_paise'] ?? 0,
-          'notes': w['notes'],
-          'is_active': w['is_active'] ?? 1,
-          'is_deleted': isInactive,
-          'status': isInactive ? '🔴 INACTIVE / DELETED (हटाया गया)' : 'ACTIVE',
-          'created_at': w['created_at'] ?? nowStr,
-          'updated_at': w['updated_at'] ?? nowStr,
-        };
-      }).toList();
-
-      if (await postTable('workers', workersPayload, onConflict: 'id,user_id')) {
-        syncedWorkers = workersPayload.length;
+        if (isInactive) {
+          deletedWorkerIds.add(w['id']);
+          deletedWorkersPayload.add({
+            'id': w['id'],
+            'user_id': userKey,
+            'name': w['name'],
+            'phone': w['phone'],
+            'machine_number': w['machine_number'],
+            'rate_paise': w['rate_paise'] ?? 0,
+            'details_json': jsonEncode(w),
+            'deleted_at': w['updated_at'] ?? nowStr,
+          });
+        } else {
+          activeWorkersPayload.add({
+            'id': w['id'],
+            'user_id': userKey,
+            'name': w['name'],
+            'phone': w['phone'],
+            'machine_number': w['machine_number'],
+            'wage_type': w['wage_type'] ?? 'monthly_salary',
+            'rate_paise': w['rate_paise'] ?? 0,
+            'opening_balance_paise': w['opening_balance_paise'] ?? 0,
+            'balance_type': w['balance_type'] ?? 'payable',
+            'current_balance_paise': w['current_balance_paise'] ?? 0,
+            'notes': w['notes'],
+            'is_active': 1,
+            'is_deleted': false,
+            'status': 'ACTIVE',
+            'created_at': w['created_at'] ?? nowStr,
+            'updated_at': w['updated_at'] ?? nowStr,
+          });
+        }
       }
+
+      if (await postTable('workers', activeWorkersPayload, onConflict: 'id,user_id')) {
+        syncedWorkers = activeWorkersPayload.length;
+      }
+      await postTable('deleted_workers', deletedWorkersPayload, onConflict: 'id,user_id');
+      await deleteIdsFromTable('workers', deletedWorkerIds);
 
       // 6. Sync Worker Attendance (Hours & Leave)
       final attPayload = attendance.map((a) => {
@@ -633,7 +781,7 @@ class SupabaseService {
       }).toList();
       await postTable('machine_katai', kataiPayload, onConflict: 'id,user_id');
 
-      // 9. Sync Transactions
+      // 9. Sync Transactions (active in `transactions`; deleted in `deleted_transactions`)
       final txPayload = transactions.map((t) => {
         'id': t['id'],
         'user_id': userKey,
@@ -653,7 +801,27 @@ class SupabaseService {
         syncedTxs = txPayload.length;
       }
 
-      // 10. Sync Deleted Records (Recycle Bin with clear indicator)
+      final deletedTxPayload = <Map<String, dynamic>>[];
+      final deletedTxIds = <dynamic>[];
+      for (final dr in deletedRecords.where((r) => r['entity_type'] == 'transaction' && (r['is_restored'] ?? 0) == 0)) {
+        final eid = dr['entity_id'];
+        deletedTxIds.add(eid);
+        final details = decodeDetails(dr['details_json']);
+        deletedTxPayload.add({
+          'id': eid,
+          'user_id': userKey,
+          'party_id': details['party_id'],
+          'transaction_type': details['transaction_type'],
+          'amount_paise': details['amount_paise'] ?? 0,
+          'transaction_date': details['transaction_date'],
+          'details_json': dr['details_json'] ?? '{}',
+          'deleted_at': dr['deleted_at'] ?? nowStr,
+        });
+      }
+      await postTable('deleted_transactions', deletedTxPayload, onConflict: 'id,user_id');
+      await deleteIdsFromTable('transactions', deletedTxIds);
+
+      // 10. Sync Deleted Records Master Index
       final delPayload = deletedRecords.map((dr) => {
         'user_id': userKey,
         'entity_type': dr['entity_type'],
@@ -661,8 +829,8 @@ class SupabaseService {
         'title': dr['title'],
         'subtitle': dr['subtitle'],
         'details_json': dr['details_json'],
-        'status': '🔴 DELETED FROM FRONTEND (हटाया गया)',
-        'is_deleted': true,
+        'status': (dr['is_restored'] ?? 0) == 1 ? 'RESTORED' : '🔴 DELETED FROM FRONTEND (हटाया गया)',
+        'is_deleted': (dr['is_restored'] ?? 0) == 0,
         'is_restored': dr['is_restored'] ?? 0,
         'deleted_at': dr['deleted_at'] ?? nowStr,
       }).toList();
@@ -706,7 +874,7 @@ class SupabaseService {
     }
   }
 
-  /// Archive deleted record in Supabase with explicit 🔴 DELETED indicator
+  /// Move deleted record out of active collection and store in deleted archive (`deleted_parties`, etc.)
   Future<bool> archiveDeletedRecord({
     required String entityType,
     required int entityId,
@@ -723,8 +891,94 @@ class SupabaseService {
       final now = DateTime.now().toIso8601String();
       final actualDetails = detailsJson ?? (data != null ? jsonEncode(data) : '{}');
       final headers = _buildHeaders(anonKey, upsert: true);
+      final mapData = data ?? <String, dynamic>{};
 
-      // 1. Insert into deleted_records table
+      // 1. Insert into dedicated deleted_<collection> table
+      String? targetTable;
+      String? deletedTable;
+      Map<String, dynamic>? deletedRow;
+
+      if (entityType == 'party') {
+        targetTable = 'parties';
+        deletedTable = 'deleted_parties';
+        deletedRow = {
+          'id': entityId,
+          'user_id': userKey,
+          'name': mapData['name'] ?? title,
+          'type': mapData['type'] ?? 'customer',
+          'phone': mapData['phone'] ?? subtitle,
+          'address': mapData['address'],
+          'current_balance_paise': mapData['current_balance_paise'] ?? 0,
+          'details_json': actualDetails,
+          'deleted_at': now,
+        };
+      } else if (entityType == 'bill' || entityType == 'challan') {
+        targetTable = 'documents';
+        deletedTable = 'deleted_documents';
+        deletedRow = {
+          'id': entityId,
+          'user_id': userKey,
+          'doc_number': mapData['doc_number'] ?? title,
+          'doc_type': mapData['doc_type'] ?? entityType,
+          'party_id': mapData['party_id'],
+          'doc_date': mapData['doc_date'],
+          'grand_total_paise': mapData['grand_total_paise'] ?? 0,
+          'details_json': actualDetails,
+          'deleted_at': now,
+        };
+      } else if (entityType == 'catalog') {
+        targetTable = 'catalog_items';
+        deletedTable = 'deleted_catalog_items';
+        deletedRow = {
+          'id': entityId,
+          'user_id': userKey,
+          'design_code': mapData['design_code'] ?? title,
+          'item_name': mapData['item_name'] ?? subtitle,
+          'category': mapData['category'],
+          'selling_rate_paise': mapData['selling_rate_paise'] ?? 0,
+          'image_url': mapData['image_url'],
+          'details_json': actualDetails,
+          'deleted_at': now,
+        };
+      } else if (entityType == 'worker') {
+        targetTable = 'workers';
+        deletedTable = 'deleted_workers';
+        deletedRow = {
+          'id': entityId,
+          'user_id': userKey,
+          'name': mapData['name'] ?? title,
+          'phone': mapData['phone'] ?? subtitle,
+          'machine_number': mapData['machine_number'],
+          'rate_paise': mapData['rate_paise'] ?? 0,
+          'details_json': actualDetails,
+          'deleted_at': now,
+        };
+      } else if (entityType == 'transaction') {
+        targetTable = 'transactions';
+        deletedTable = 'deleted_transactions';
+        deletedRow = {
+          'id': entityId,
+          'user_id': userKey,
+          'party_id': mapData['party_id'],
+          'transaction_type': mapData['transaction_type'],
+          'amount_paise': mapData['amount_paise'] ?? 0,
+          'transaction_date': mapData['transaction_date'],
+          'details_json': actualDetails,
+          'deleted_at': now,
+        };
+      }
+
+      if (deletedTable != null && deletedRow != null) {
+        await client
+            .post(
+              Uri.parse('$supabaseUrl/rest/v1/$deletedTable?on_conflict=id,user_id'),
+              headers: headers,
+              body: jsonEncode([deletedRow]),
+            )
+            .timeout(const Duration(seconds: 6));
+      }
+
+      // 2. Insert into master deleted_records index
       await client
           .post(
             Uri.parse('$supabaseUrl/rest/v1/deleted_records?on_conflict=user_id,entity_type,entity_id'),
@@ -739,34 +993,99 @@ class SupabaseService {
                 'details_json': actualDetails,
                 'status': '🔴 DELETED FROM FRONTEND (हटाया गया)',
                 'is_deleted': true,
+                'is_restored': 0,
                 'deleted_at': now,
               }
             ]),
           )
           .timeout(const Duration(seconds: 6));
 
-      // 2. Mark item as DELETED in active table
-      String? targetTable;
-      if (entityType == 'party') targetTable = 'parties';
-      if (entityType == 'bill' || entityType == 'challan') targetTable = 'documents';
-      if (entityType == 'catalog') targetTable = 'catalog_items';
-      if (entityType == 'worker') targetTable = 'workers';
-      if (entityType == 'transaction') targetTable = 'transactions';
-
+      // 3. COMPLETELY REMOVE from the active collection (`parties`, `documents`, etc.)
       if (targetTable != null) {
-        final patchBody = <String, dynamic>{'is_deleted': true};
-        if (targetTable != 'transactions') {
-          patchBody['status'] = '🔴 DELETED (हटाया गया)';
-        }
         await client
-            .patch(
+            .delete(
               Uri.parse('$supabaseUrl/rest/v1/$targetTable?id=eq.$entityId&user_id=eq.$userKey'),
               headers: _buildHeaders(anonKey),
-              body: jsonEncode(patchBody),
             )
             .timeout(const Duration(seconds: 6));
       }
 
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Delete a row directly from an active Supabase table (used for katai entries / worker payments)
+  Future<bool> deleteCloudRow({required String table, required int id}) async {
+    try {
+      final client = testClient ?? http.Client();
+      final supabaseUrl = await getSupabaseUrl();
+      final anonKey = await getAnonKey();
+      final userKey = await getActiveUserKey();
+      await client
+          .delete(
+            Uri.parse('$supabaseUrl/rest/v1/$table?id=eq.$id&user_id=eq.$userKey'),
+            headers: _buildHeaders(anonKey),
+          )
+          .timeout(const Duration(seconds: 6));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Restore an entity from deleted archive back to its active collection in Supabase
+  Future<bool> restoreCloudRecord({
+    required String entityType,
+    required int entityId,
+    required Map<String, dynamic> activeData,
+  }) async {
+    try {
+      final client = testClient ?? http.Client();
+      final supabaseUrl = await getSupabaseUrl();
+      final anonKey = await getAnonKey();
+      final userKey = await getActiveUserKey();
+
+      String? activeCollection;
+      String? deletedTable;
+      if (entityType == 'party') {
+        activeCollection = 'parties';
+        deletedTable = 'deleted_parties';
+      } else if (entityType == 'bill' || entityType == 'challan') {
+        activeCollection = 'documents';
+        deletedTable = 'deleted_documents';
+      } else if (entityType == 'catalog') {
+        activeCollection = 'catalog_items';
+        deletedTable = 'deleted_catalog_items';
+      } else if (entityType == 'worker') {
+        activeCollection = 'workers';
+        deletedTable = 'deleted_workers';
+      } else if (entityType == 'transaction') {
+        activeCollection = 'transactions';
+        deletedTable = 'deleted_transactions';
+      }
+
+      if (deletedTable != null) {
+        await client
+            .delete(
+              Uri.parse('$supabaseUrl/rest/v1/$deletedTable?id=eq.$entityId&user_id=eq.$userKey'),
+              headers: _buildHeaders(anonKey),
+            )
+            .timeout(const Duration(seconds: 6));
+      }
+
+      await client
+          .patch(
+            Uri.parse('$supabaseUrl/rest/v1/deleted_records?entity_type=eq.$entityType&entity_id=eq.$entityId&user_id=eq.$userKey'),
+            headers: _buildHeaders(anonKey),
+            body: jsonEncode({'is_restored': 1, 'is_deleted': false, 'status': 'RESTORED'}),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (activeCollection != null) {
+        await pushSingleRecord(collection: activeCollection, id: entityId.toString(), data: activeData);
+      }
       return true;
     } catch (_) {
       return false;
@@ -938,6 +1257,42 @@ class SupabaseService {
           );
           restoredCatalog++;
         }
+      }
+
+      // 4. Mirror cloud deletions (`deleted_parties`, `deleted_documents`, `deleted_catalog_items`, `deleted_workers`)
+      Future<List<int>> fetchDeletedIds(String delTable) async {
+        try {
+          final r = await client
+              .get(
+                Uri.parse('$supabaseUrl/rest/v1/$delTable?user_id=eq.$userKey&select=id'),
+                headers: headers,
+              )
+              .timeout(const Duration(seconds: 6));
+          if (r.statusCode == 200) {
+            return (jsonDecode(r.body) as List).map((e) => e['id'] as int).toList();
+          }
+        } catch (_) {}
+        return [];
+      }
+
+      final delPartyIds = await fetchDeletedIds('deleted_parties');
+      for (final pid in delPartyIds) {
+        await db.update(DatabaseTables.tableParties, {'is_archived': 1}, where: 'id = ?', whereArgs: [pid]);
+      }
+
+      final delDocIds = await fetchDeletedIds('deleted_documents');
+      for (final did in delDocIds) {
+        await db.update(DatabaseTables.tableDocuments, {'is_cancelled': 1}, where: 'id = ?', whereArgs: [did]);
+      }
+
+      final delCatIds = await fetchDeletedIds('deleted_catalog_items');
+      for (final cid in delCatIds) {
+        await db.update(DatabaseTables.tableInventoryItems, {'is_active': 0}, where: 'id = ?', whereArgs: [cid]);
+      }
+
+      final delWorkerIds = await fetchDeletedIds('deleted_workers');
+      for (final wid in delWorkerIds) {
+        await db.update(DatabaseTables.tableWorkers, {'is_active': 0}, where: 'id = ?', whereArgs: [wid]);
       }
 
       return SupabaseSyncResult(
