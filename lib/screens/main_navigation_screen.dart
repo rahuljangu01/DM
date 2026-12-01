@@ -17,6 +17,7 @@ import 'dues/due_tracking_screen.dart';
 import 'more/more_menu_screen.dart';
 import 'pin_screen.dart';
 import '../services/auto_email_dispatch_service.dart';
+import '../services/realtime_session_service.dart';
 import '../core/security/auth_service.dart';
 
 class MainNavigationScreen extends StatefulWidget {
@@ -41,6 +42,19 @@ class MainNavigationScreenState extends State<MainNavigationScreen> {
     _loadDashboardSummary();
     _loadUserName();
     AutoEmailDispatchService.checkAndTriggerOnAppStart(context);
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onCloudDataUpdated);
+    RealtimeSessionService.instance.startWatchingForCurrentUser();
+  }
+
+  @override
+  void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onCloudDataUpdated);
+    super.dispose();
+  }
+
+  void _onCloudDataUpdated() {
+    _loadDashboardSummary();
+    _loadUserName();
   }
 
   Future<void> _loadUserName() async {

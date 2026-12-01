@@ -1185,7 +1185,7 @@ class SupabaseService {
     });
   }
 
-  /// Restore user records from Supabase down to local device
+  /// Restore user records from Supabase down to local device (syncs edits, new rows, & deletions)
   Future<SupabaseSyncResult> pullFromCloud() async {
     final client = testClient ?? http.Client();
     final supabaseUrl = await getSupabaseUrl();
@@ -1193,85 +1193,188 @@ class SupabaseService {
     final userKey = await getActiveUserKey();
     final db = await _dbHelper.database;
     final headers = _buildHeaders(anonKey);
+    final hadSyncedBefore = (await getLastSyncTime()) != null;
 
     try {
       int restoredBills = 0;
       int restoredParties = 0;
       int restoredCatalog = 0;
+      int restoredWorkers = 0;
+      int restoredTxs = 0;
 
-      // 1. Pull Parties for this user
-      final partiesRes = await client
-          .get(
-            Uri.parse('$supabaseUrl/rest/v1/parties?user_id=eq.$userKey&is_deleted=eq.false'),
-            headers: headers,
-          )
-          .timeout(const Duration(seconds: 10));
+      // Helper to pull a user-scoped collection
+      Future<List<Map<String, dynamic>>?> fetchCloudTable(String table) async {
+        try {
+          final res = await client
+              .get(
+                Uri.parse('$supabaseUrl/rest/v1/$table?user_id=eq.$userKey&select=*'),
+                headers: headers,
+              )
+              .timeout(const Duration(seconds: 10));
+          if (res.statusCode == 200) {
+            return (jsonDecode(res.body) as List)
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .toList();
+          }
+        } catch (_) {}
+        return null;
+      }
 
-      if (partiesRes.statusCode == 200 && partiesRes.body != '[]') {
-        final list = jsonDecode(partiesRes.body) as List;
-        for (final item in list) {
-          final pMap = Map<String, dynamic>.from(item as Map);
+      // 1. Pull Parties
+      final cloudParties = await fetchCloudTable('parties');
+      if (cloudParties != null) {
+        final activeIds = <int>{};
+        for (final pMap in cloudParties) {
+          final isDel = pMap['is_deleted'] == true;
           pMap.remove('user_id');
           pMap.remove('is_deleted');
           pMap.remove('status');
-          await db.insert(
-            DatabaseTables.tableParties,
-            pMap,
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-          restoredParties++;
+          if (!isDel && pMap['id'] is int) {
+            activeIds.add(pMap['id'] as int);
+            await db.insert(DatabaseTables.tableParties, pMap, conflictAlgorithm: ConflictAlgorithm.replace);
+            restoredParties++;
+          }
+        }
+        // Mirror direct deletes made inside Supabase Table Editor
+        if (hadSyncedBefore || cloudParties.isNotEmpty) {
+          final localRows = await db.query(DatabaseTables.tableParties, columns: ['id'], where: 'is_archived = 0');
+          for (final lr in localRows) {
+            final lid = lr['id'] as int;
+            if (!activeIds.contains(lid)) {
+              await db.update(DatabaseTables.tableParties, {'is_archived': 1}, where: 'id = ?', whereArgs: [lid]);
+            }
+          }
         }
       }
 
       // 2. Pull Documents (Bills & Challans)
-      final docsRes = await client
-          .get(
-            Uri.parse('$supabaseUrl/rest/v1/documents?user_id=eq.$userKey&is_deleted=eq.false'),
-            headers: headers,
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if (docsRes.statusCode == 200 && docsRes.body != '[]') {
-        final list = jsonDecode(docsRes.body) as List;
-        for (final item in list) {
-          final dMap = Map<String, dynamic>.from(item as Map);
+      final cloudDocs = await fetchCloudTable('documents');
+      if (cloudDocs != null) {
+        final activeIds = <int>{};
+        for (final dMap in cloudDocs) {
+          final isDel = dMap['is_deleted'] == true;
           dMap.remove('user_id');
           dMap.remove('is_deleted');
           dMap.remove('status');
-          await db.insert(
-            DatabaseTables.tableDocuments,
-            dMap,
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-          restoredBills++;
+          if (!isDel && dMap['id'] is int) {
+            activeIds.add(dMap['id'] as int);
+            await db.insert(DatabaseTables.tableDocuments, dMap, conflictAlgorithm: ConflictAlgorithm.replace);
+            restoredBills++;
+          }
+        }
+        if (hadSyncedBefore || cloudDocs.isNotEmpty) {
+          final localRows = await db.query(DatabaseTables.tableDocuments, columns: ['id'], where: 'is_cancelled = 0');
+          for (final lr in localRows) {
+            final lid = lr['id'] as int;
+            if (!activeIds.contains(lid)) {
+              await db.update(DatabaseTables.tableDocuments, {'is_cancelled': 1}, where: 'id = ?', whereArgs: [lid]);
+            }
+          }
         }
       }
 
       // 3. Pull Catalog
-      final catRes = await client
-          .get(
-            Uri.parse('$supabaseUrl/rest/v1/catalog_items?user_id=eq.$userKey&is_deleted=eq.false'),
-            headers: headers,
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if (catRes.statusCode == 200 && catRes.body != '[]') {
-        final list = jsonDecode(catRes.body) as List;
-        for (final item in list) {
-          final cMap = Map<String, dynamic>.from(item as Map);
+      final cloudCatalog = await fetchCloudTable('catalog_items');
+      if (cloudCatalog != null) {
+        final activeIds = <int>{};
+        for (final cMap in cloudCatalog) {
+          final isDel = cMap['is_deleted'] == true;
           cMap.remove('user_id');
           cMap.remove('is_deleted');
           cMap.remove('status');
-          await db.insert(
-            DatabaseTables.tableInventoryItems,
-            cMap,
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-          restoredCatalog++;
+          cMap.remove('updated_at');
+          if (!isDel && cMap['id'] is int) {
+            activeIds.add(cMap['id'] as int);
+            await db.insert(DatabaseTables.tableInventoryItems, cMap, conflictAlgorithm: ConflictAlgorithm.replace);
+            restoredCatalog++;
+          }
+        }
+        if (hadSyncedBefore || cloudCatalog.isNotEmpty) {
+          final localRows = await db.query(DatabaseTables.tableInventoryItems, columns: ['id'], where: 'is_active = 1');
+          for (final lr in localRows) {
+            final lid = lr['id'] as int;
+            if (!activeIds.contains(lid)) {
+              await db.update(DatabaseTables.tableInventoryItems, {'is_active': 0}, where: 'id = ?', whereArgs: [lid]);
+            }
+          }
         }
       }
 
-      // 4. Mirror cloud deletions (`deleted_parties`, `deleted_documents`, `deleted_catalog_items`, `deleted_workers`)
+      // 4. Pull Workers, Attendance, Katai, Worker Payments, Transactions
+      final cloudWorkers = await fetchCloudTable('workers');
+      if (cloudWorkers != null) {
+        final activeIds = <int>{};
+        for (final wMap in cloudWorkers) {
+          final isDel = wMap['is_deleted'] == true;
+          wMap.remove('user_id');
+          wMap.remove('is_deleted');
+          wMap.remove('status');
+          if (!isDel && wMap['id'] is int) {
+            activeIds.add(wMap['id'] as int);
+            await db.insert(DatabaseTables.tableWorkers, wMap, conflictAlgorithm: ConflictAlgorithm.replace);
+            restoredWorkers++;
+          }
+        }
+        if (hadSyncedBefore || cloudWorkers.isNotEmpty) {
+          final localRows = await db.query(DatabaseTables.tableWorkers, columns: ['id'], where: 'is_active = 1');
+          for (final lr in localRows) {
+            final lid = lr['id'] as int;
+            if (!activeIds.contains(lid)) {
+              await db.update(DatabaseTables.tableWorkers, {'is_active': 0}, where: 'id = ?', whereArgs: [lid]);
+            }
+          }
+        }
+      }
+
+      final cloudTxs = await fetchCloudTable('transactions');
+      if (cloudTxs != null) {
+        final activeIds = <int>{};
+        for (final tMap in cloudTxs) {
+          final isDel = tMap['is_deleted'] == true;
+          tMap.remove('user_id');
+          tMap.remove('is_deleted');
+          if (!isDel && tMap['id'] is int) {
+            activeIds.add(tMap['id'] as int);
+            await db.insert(DatabaseTables.tableTransactions, tMap, conflictAlgorithm: ConflictAlgorithm.replace);
+            restoredTxs++;
+          }
+        }
+        if (hadSyncedBefore || cloudTxs.isNotEmpty) {
+          final localRows = await db.query(DatabaseTables.tableTransactions, columns: ['id']);
+          for (final lr in localRows) {
+            final lid = lr['id'] as int;
+            if (!activeIds.contains(lid)) {
+              await db.delete(DatabaseTables.tableTransactions, where: 'id = ?', whereArgs: [lid]);
+            }
+          }
+        }
+      }
+
+      final cloudAtt = await fetchCloudTable('worker_attendance');
+      if (cloudAtt != null) {
+        for (final aMap in cloudAtt) {
+          aMap.remove('user_id');
+          await db.insert(DatabaseTables.tableWorkerAttendance, aMap, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+
+      final cloudWorkerPay = await fetchCloudTable('worker_payments');
+      if (cloudWorkerPay != null) {
+        for (final wpMap in cloudWorkerPay) {
+          wpMap.remove('user_id');
+          await db.insert(DatabaseTables.tableWorkerPayments, wpMap, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+
+      final cloudKatai = await fetchCloudTable('machine_katai');
+      if (cloudKatai != null) {
+        for (final kMap in cloudKatai) {
+          kMap.remove('user_id');
+          await db.insert(DatabaseTables.tableMachineKataiEntries, kMap, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+
+      // 5. Mirror explicit deleted archive tables (`deleted_parties`, `deleted_documents`, `deleted_catalog_items`, `deleted_workers`)
       Future<List<int>> fetchDeletedIds(String delTable) async {
         try {
           final r = await client
@@ -1309,10 +1412,12 @@ class SupabaseService {
 
       return SupabaseSyncResult(
         success: true,
-        message: 'Supabase से आपका पूरा बहीखाता डेटा सफलतापूर्वक रीस्टोर हो गया!',
+        message: '✅ डेटाबेस से ताज़ा डेटा अपडेट हो गया!',
         billsSynced: restoredBills,
         partiesSynced: restoredParties,
         catalogSynced: restoredCatalog,
+        workersSynced: restoredWorkers,
+        transactionsSynced: restoredTxs,
         timestamp: DateTime.now(),
       );
     } catch (e) {

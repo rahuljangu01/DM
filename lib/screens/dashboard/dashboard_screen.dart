@@ -10,6 +10,7 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/dashboard_summary.dart';
 import '../../repositories/dashboard_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../cashbook/cashbook_screen.dart';
 import '../parties/parties_list_screen.dart';
 
@@ -41,6 +42,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _selectedPeriod = 'today';
   DashboardSummary? _currentSummary;
   bool _isLoadingPeriod = false;
+  bool _isSyncRefreshing = false;
   final DashboardRepository _dashboardRepo = DashboardRepository();
 
   // Interactive Business Graph state
@@ -58,6 +60,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _currentSummary = widget.summary;
     _loadUserName();
     _loadPeriodSummary(_selectedPeriod);
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onCloudDataUpdated);
+  }
+
+  @override
+  void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onCloudDataUpdated);
+    super.dispose();
+  }
+
+  void _onCloudDataUpdated() {
+    if (mounted) {
+      _loadUserName();
+      _loadPeriodSummary(_selectedPeriod);
+    }
+  }
+
+  Future<void> _handleManualCloudRefresh(LanguageProvider lang) async {
+    if (_isSyncRefreshing) return;
+    HapticFeedback.lightImpact();
+    setState(() => _isSyncRefreshing = true);
+    try {
+      await RealtimeSessionService.instance.pullLatestDataSilently();
+      widget.onRefresh?.call();
+      await _loadPeriodSummary(_selectedPeriod);
+      await _loadUserName();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              lang.tr(
+                en: '✅ Refreshed with latest database updates!',
+                hi: '✅ डेटाबेस से ताज़ा डेटा अपडेट हो गया!',
+              ),
+            ),
+            backgroundColor: const Color(0xFF0F172A),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncRefreshing = false);
+    }
   }
 
   Future<void> _loadUserName() async {
@@ -298,6 +343,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async {
+                await RealtimeSessionService.instance.pullLatestDataSilently();
                 widget.onRefresh?.call();
                 await _loadPeriodSummary(_selectedPeriod);
               },
@@ -513,6 +559,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(width: 6),
+
+            // Home Cloud Refresh Button (pulls backend edits/deletions & verifies session)
+            Tooltip(
+              message: lang.tr(en: 'Refresh from Database', hi: 'डेटाबेस से ताज़ा करें'),
+              child: InkWell(
+                onTap: _isSyncRefreshing ? null : () => _handleManualCloudRefresh(lang),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF14243D).withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.50), width: 1),
+                  ),
+                  child: _isSyncRefreshing
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFDE047)),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 15, color: Color(0xFFFDE047)),
+                ),
               ),
             ),
             const SizedBox(width: 6),

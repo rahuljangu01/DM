@@ -29,10 +29,16 @@ class CloudAuthService {
         .replaceAll(RegExp(r'[^a-z0-9_]'), '');
   }
 
-  /// Save user credentials and profile strictly to Supabase `users` table
-  static Future<bool> saveUserToCloud(Map<String, dynamic> userMap, {http.Client? client}) async {
+  /// Save user credentials and profile strictly to Supabase `users` table.
+  /// Reports permission/RLS errors explicitly so Sign Up never fails silently.
+  static Future<({bool success, bool permissionDenied, String? error})> saveUserToCloud(
+    Map<String, dynamic> userMap, {
+    http.Client? client,
+  }) async {
     final email = userMap['email'] as String? ?? '';
-    if (email.isEmpty) return false;
+    if (email.isEmpty) {
+      return (success: false, permissionDenied: false, error: 'Empty email');
+    }
 
     final sanitized = sanitizeEmail(email);
     final httpClient = client ?? testClient ?? http.Client();
@@ -68,15 +74,29 @@ class CloudAuthService {
           }
         ]),
       ).timeout(const Duration(seconds: 8));
-      return res.statusCode == 200 || res.statusCode == 201;
+
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        return (success: true, permissionDenied: false, error: null);
+      }
+
+      if (kDebugMode) print('Supabase saveUser status ${res.statusCode}: ${res.body}');
+      final isRlsOrPerm = res.statusCode == 401 ||
+          res.statusCode == 403 ||
+          res.body.contains('42501') ||
+          res.body.contains('row-level security');
+      return (
+        success: false,
+        permissionDenied: isRlsOrPerm,
+        error: 'HTTP ${res.statusCode}: ${res.body}',
+      );
     } catch (e) {
       if (kDebugMode) print('Supabase saveUser error: $e');
-      return false;
+      return (success: false, permissionDenied: false, error: e.toString());
     }
   }
 
   /// Authoritative online check against Supabase `users` table.
-  /// Returns `onlineChecked: true, exists: false` if server confirms the user row was deleted.
+  /// Returns `onlineChecked: true, exists: false` if server confirms the user row does not exist / was deleted.
   static Future<({bool onlineChecked, bool exists, Map<String, dynamic>? user})> checkUserStatusOnline(
     String email, {
     http.Client? client,

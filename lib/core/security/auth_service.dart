@@ -308,7 +308,9 @@ class AuthService {
       } catch (_) {}
 
       // Keep online cloud updated with latest login timestamp
-      CloudAuthService.saveUserToCloud(_cachedCurrentUser!).catchError((_) => false);
+      CloudAuthService.saveUserToCloud(_cachedCurrentUser!).catchError(
+        (_) => (success: false, permissionDenied: false, error: null),
+      );
 
       return (success: true, error: null, user: _cachedCurrentUser);
     } catch (e) {
@@ -402,8 +404,20 @@ class AuthService {
         'last_login_at': now,
       };
 
-      // Instantly save to permanent online cloud database
-      CloudAuthService.saveUserToCloud(newUser).catchError((_) => false);
+      // Instantly save to permanent online Supabase `users` table
+      final cloudSave = await CloudAuthService.saveUserToCloud(newUser);
+      if (cloudSave.permissionDenied) {
+        await db.delete(
+          DatabaseTables.tableAppUsers,
+          where: 'id = ?',
+          whereArgs: [newUserId],
+        );
+        return (
+          success: false,
+          error: 'Supabase डेटाबेस पर अकाउंट सेव करने की अनुमति (RLS) बंद है। कृपया SQL Editor में अनलॉक SQL Run करें।',
+          user: null,
+        );
+      }
 
       // Do NOT set _isLoggedIn = true yet; user will proceed to login screen to sign in
       return (success: true, error: null, user: newUser);
@@ -451,33 +465,13 @@ class AuthService {
 
   /// Immediate session revocation when active user is deleted from Supabase database
   static Future<void> forceRevokeDeletedUser(String email) async {
-    final cleanEmail = email.toLowerCase().trim();
     _cachedCurrentUser = null;
     _cachedUserName = null;
     _isLoggedIn = false;
     try {
-      final db = await DatabaseHelper.instance.database;
-      final now = DateTime.now().toIso8601String();
-      if (cleanEmail.isNotEmpty) {
-        await db.delete(
-          DatabaseTables.tableAppUsers,
-          where: 'email = ?',
-          whereArgs: [cleanEmail],
-        );
-      }
-      await db.rawInsert(
-        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
-        ['auth_is_logged_in', 'false', now],
-      );
-      await db.rawInsert(
-        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
-        ['auth_logged_in_email', '', now],
-      );
-      await db.rawInsert(
-        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
-        ['auth_logged_in_name', '', now],
-      );
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
     } catch (_) {}
+    onSessionEnded?.call();
   }
 
   /// Reset password by email

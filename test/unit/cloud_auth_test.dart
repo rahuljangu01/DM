@@ -173,6 +173,15 @@ void main() {
       );
       expect(RealtimeSessionService.instance.isWatching, isTrue);
 
+      // Insert a sample party to verify account deletion clears ALL local user data too
+      final db = await DatabaseHelper.instance.database;
+      await db.insert('parties', {
+        'name': 'Cascade Party',
+        'type': 'customer',
+        'created_at': DateTime.now().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+
       // Simulate real-time WebSocket Postgres DELETE payload from Supabase `users` table
       await RealtimeSessionService.instance.handleRemoteDeletePayload({
         'user_key': 'socket_dmlace_com',
@@ -181,6 +190,35 @@ void main() {
 
       expect(revokedCallbackFired, isTrue);
       expect(await AuthService.isLoggedIn(), isFalse);
+      expect(await db.query('parties'), isEmpty);
+      expect(await db.query('app_users'), isEmpty);
+    });
+
+    test('signUp rolls back local DB if Supabase rejects due to RLS permission error', () async {
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      CloudAuthService.enableTestMemoryCache = false;
+      CloudAuthService.testClient = MockClient((request) async {
+        if (request.method == 'GET') return http.Response('[]', 200);
+        return http.Response(
+          jsonEncode({'code': '42501', 'message': 'new row violates row-level security policy for table "users"'}),
+          401,
+        );
+      });
+      addTearDown(() {
+        CloudAuthService.testClient = null;
+        CloudAuthService.enableTestMemoryCache = true;
+      });
+
+      final res = await AuthService.signUp(
+        name: 'RLS User',
+        email: 'rls@dmlace.com',
+        password: 'password123',
+      );
+      expect(res.success, isFalse);
+      expect(res.error, contains('RLS'));
+
+      final db = await DatabaseHelper.instance.database;
+      expect(await db.query('app_users', where: 'email = ?', whereArgs: ['rls@dmlace.com']), isEmpty);
     });
   });
 }

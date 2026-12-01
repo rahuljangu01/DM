@@ -722,15 +722,47 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated;
 
--- 15. Enable Realtime WebSocket on `users` for Instant Force-Logout on Deletion
-ALTER TABLE public.users REPLICA IDENTITY FULL;
-DO \$\$
+-- 15. Auto-Delete All User Data Across Every Table When User Account Is Deleted
+CREATE OR REPLACE FUNCTION public.handle_user_delete_cascade()
+RETURNS TRIGGER AS \$\$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'users'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.users;
-  END IF;
+  DELETE FROM public.parties WHERE user_id = OLD.user_key;
+  DELETE FROM public.documents WHERE user_id = OLD.user_key;
+  DELETE FROM public.catalog_items WHERE user_id = OLD.user_key;
+  DELETE FROM public.workers WHERE user_id = OLD.user_key;
+  DELETE FROM public.worker_attendance WHERE user_id = OLD.user_key;
+  DELETE FROM public.worker_payments WHERE user_id = OLD.user_key;
+  DELETE FROM public.machine_katai WHERE user_id = OLD.user_key;
+  DELETE FROM public.transactions WHERE user_id = OLD.user_key;
+  DELETE FROM public.deleted_parties WHERE user_id = OLD.user_key;
+  DELETE FROM public.deleted_documents WHERE user_id = OLD.user_key;
+  DELETE FROM public.deleted_catalog_items WHERE user_id = OLD.user_key;
+  DELETE FROM public.deleted_workers WHERE user_id = OLD.user_key;
+  DELETE FROM public.deleted_transactions WHERE user_id = OLD.user_key;
+  DELETE FROM public.deleted_records WHERE user_id = OLD.user_key;
+  DELETE FROM public.backups WHERE user_key = OLD.user_key;
+  RETURN OLD;
+END;
+\$\$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS trg_user_delete_cascade ON public.users;
+CREATE TRIGGER trg_user_delete_cascade
+  AFTER DELETE ON public.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_user_delete_cascade();
+
+-- 16. Enable Realtime WebSocket for Instant Logout & Live Home Sync
+DO \$\$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT unnest(ARRAY['users', 'parties', 'documents', 'catalog_items', 'workers', 'transactions'])
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I REPLICA IDENTITY FULL;', t);
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I;', t);
+    END IF;
+  END LOOP;
 END \$\$;
 ''';
