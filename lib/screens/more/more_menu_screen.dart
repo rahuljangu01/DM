@@ -18,6 +18,7 @@ import '../business_card/business_card_screen.dart';
 import '../workers/worker_management_screen.dart';
 import '../upi/upi_qr_management_screen.dart';
 import '../auth/auth_screen.dart';
+import '../database/supabase_sync_screen.dart';
 
 class MoreMenuScreen extends StatefulWidget {
   final VoidCallback? onDataReload;
@@ -349,6 +350,18 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
                       trailingBadge: _buildBadge(text: 'AUTO / QUICK', bg: const Color(0xFFEEF2FF), border: const Color(0xFFC7D2FE), textCol: const Color(0xFF4F46E5)),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const AutoEmailSettingsScreen()),
+                      ),
+                    ),
+                    _buildDivider(),
+                    _buildMenuTile(
+                      icon: Icons.cloud_sync_outlined,
+                      iconColor: const Color(0xFF3ECF8E),
+                      iconBg: const Color(0xFFE6FBF2),
+                      title: lang.tr(en: 'Supabase Cloud Sync', hi: 'Supabase क्लाउड सिंक'),
+                      subtitle: lang.tr(en: 'Multi-tenant cloud backup & photo links', hi: 'यूज़र-आधारित क्लाउड बैकअप व फ़ोटो स्टोरेज'),
+                      trailingBadge: _buildBadge(text: 'SUPABASE', bg: const Color(0xFFE6FBF2), border: const Color(0xFFA7F3D0), textCol: const Color(0xFF059669)),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SupabaseSyncScreen()),
                       ),
                     ),
                   ],

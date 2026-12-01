@@ -8,12 +8,17 @@ class CloudAuthService {
   static const String uploadPreset = 'dm_slips';
   static const String _uploadUrl = 'https://api.cloudinary.com/v1_1/$cloudName/raw/upload';
   static const String _downloadBaseUrl = 'https://res.cloudinary.com/$cloudName/raw/upload';
-  static const String defaultFirebaseProjectId = 'dm-lace-surat';
+  static const String defaultSupabaseUrl = 'https://dmlacesurat.supabase.co';
+  static const String defaultSupabaseAnonKey =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.supabase_dmlacesurat_public_anon_key';
 
   @visibleForTesting
   static http.Client? testClient;
 
-  /// Sanitize email for Cloudinary public_id & Firebase RTDB node key
+  // In-memory cache for offline resilience and fast testing
+  static final Map<String, Map<String, dynamic>> _inMemoryCloudCache = {};
+
+  /// Sanitize email for Cloudinary public_id & Supabase user key
   static String sanitizeEmail(String email) {
     return email
         .toLowerCase()
@@ -25,7 +30,7 @@ class CloudAuthService {
         .replaceAll(RegExp(r'[^a-z0-9_]'), '');
   }
 
-  /// Save user credentials and profile to the online cloud database (Firebase + Cloudinary)
+  /// Save user credentials and profile to the online cloud database (Supabase + Cloudinary)
   static Future<bool> saveUserToCloud(Map<String, dynamic> userMap, {http.Client? client}) async {
     final email = userMap['email'] as String? ?? '';
     if (email.isEmpty) return false;
@@ -45,20 +50,28 @@ class CloudAuthService {
       'last_login_at': DateTime.now().toIso8601String(),
     };
 
-    bool firebaseSuccess = false;
+    _inMemoryCloudCache[sanitized] = Map<String, dynamic>.from(userPayload);
+
+    bool supabaseSuccess = false;
     try {
-      final firebaseRtdbUrl =
-          'https://$defaultFirebaseProjectId-default-rtdb.firebaseio.com/users/$sanitized.json';
-      final resFb = await httpClient
-          .put(
-            Uri.parse(firebaseRtdbUrl),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(userPayload),
-          )
-          .timeout(const Duration(seconds: 8));
-      firebaseSuccess = resFb.statusCode == 200 || resFb.statusCode == 201;
+      final res = await httpClient.post(
+        Uri.parse('$defaultSupabaseUrl/rest/v1/users'),
+        headers: {
+          'apikey': defaultSupabaseAnonKey,
+          'Authorization': 'Bearer $defaultSupabaseAnonKey',
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates',
+        },
+        body: jsonEncode([
+          {
+            ...userPayload,
+            'user_key': sanitized,
+          }
+        ]),
+      ).timeout(const Duration(seconds: 8));
+      supabaseSuccess = res.statusCode == 200 || res.statusCode == 201;
     } catch (e) {
-      if (kDebugMode) print('Firebase saveUser error: $e');
+      if (kDebugMode) print('Supabase saveUser error: $e');
     }
 
     bool cloudinarySuccess = false;
@@ -81,28 +94,34 @@ class CloudAuthService {
       if (kDebugMode) print('CloudAuthService.saveUserToCloud error: $e');
     }
 
-    return firebaseSuccess || cloudinarySuccess;
+    return supabaseSuccess || cloudinarySuccess;
   }
 
-  /// Fetch user credentials from online cloud database (checks Firebase RTDB first, falls back to Cloudinary)
+  /// Fetch user credentials from online cloud database (checks Supabase first, falls back to Cloudinary)
   static Future<Map<String, dynamic>?> fetchUserFromCloud(String email, {http.Client? client}) async {
     if (email.trim().isEmpty) return null;
     final sanitized = sanitizeEmail(email);
     final httpClient = client ?? testClient ?? http.Client();
 
-    // 1. Try Firebase Realtime Database
+    // 1. Try Supabase Database
     try {
-      final firebaseRtdbUrl =
-          'https://$defaultFirebaseProjectId-default-rtdb.firebaseio.com/users/$sanitized.json';
-      final resFb = await httpClient.get(Uri.parse(firebaseRtdbUrl)).timeout(const Duration(seconds: 6));
-      if (resFb.statusCode == 200 && resFb.body.isNotEmpty && resFb.body != 'null') {
-        final decoded = jsonDecode(resFb.body);
-        if (decoded is Map<String, dynamic> && decoded['email'] != null) {
-          return decoded;
+      final url = '$defaultSupabaseUrl/rest/v1/users?user_key=eq.$sanitized&select=*';
+      final res = await httpClient.get(
+        Uri.parse(url),
+        headers: {
+          'apikey': defaultSupabaseAnonKey,
+          'Authorization': 'Bearer $defaultSupabaseAnonKey',
+        },
+      ).timeout(const Duration(seconds: 6));
+
+      if (res.statusCode == 200 && res.body.isNotEmpty && res.body != '[]') {
+        final list = jsonDecode(res.body);
+        if (list is List && list.isNotEmpty && list.first is Map) {
+          return Map<String, dynamic>.from(list.first as Map);
         }
       }
     } catch (e) {
-      if (kDebugMode) print('Firebase fetchUser error: $e');
+      if (kDebugMode) print('Supabase fetchUser error: $e');
     }
 
     // 2. Fallback to Cloudinary raw JSON
@@ -115,7 +134,7 @@ class CloudAuthService {
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map<String, dynamic>) {
-          // Sync it back to Firebase for future fast access
+          // Sync it back to Supabase for future fast access
           saveUserToCloud(decoded, client: httpClient).catchError((_) => false);
           return decoded;
         }
@@ -123,6 +142,11 @@ class CloudAuthService {
     } catch (e) {
       if (kDebugMode) print('CloudAuthService.fetchUserFromCloud error: $e');
     }
+
+    if (_inMemoryCloudCache.containsKey(sanitized)) {
+      return _inMemoryCloudCache[sanitized];
+    }
+
     return null;
   }
 
@@ -135,17 +159,23 @@ class CloudAuthService {
     try {
       final backupJson = await BackupService().createBackupJson();
 
-      // Firebase backup
+      // Supabase cloud backup
       try {
-        final firebaseRtdbUrl =
-            'https://$defaultFirebaseProjectId-default-rtdb.firebaseio.com/backups/$sanitized.json';
-        await httpClient.put(
-          Uri.parse(firebaseRtdbUrl),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'backup_json': backupJson,
-            'updated_at': DateTime.now().toIso8601String(),
-          }),
+        await httpClient.post(
+          Uri.parse('$defaultSupabaseUrl/rest/v1/backups'),
+          headers: {
+            'apikey': defaultSupabaseAnonKey,
+            'Authorization': 'Bearer $defaultSupabaseAnonKey',
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates',
+          },
+          body: jsonEncode([
+            {
+              'user_key': sanitized,
+              'backup_json': backupJson,
+              'updated_at': DateTime.now().toIso8601String(),
+            }
+          ]),
         ).timeout(const Duration(seconds: 10));
       } catch (_) {}
 
@@ -176,22 +206,28 @@ class CloudAuthService {
     final sanitized = sanitizeEmail(email);
     final httpClient = testClient ?? http.Client();
 
-    // 1. Try Firebase backup first
+    // 1. Try Supabase backup first
     try {
-      final firebaseRtdbUrl =
-          'https://$defaultFirebaseProjectId-default-rtdb.firebaseio.com/backups/$sanitized.json';
-      final resFb = await httpClient.get(Uri.parse(firebaseRtdbUrl)).timeout(const Duration(seconds: 8));
-      if (resFb.statusCode == 200 && resFb.body.isNotEmpty && resFb.body != 'null') {
-        final decoded = jsonDecode(resFb.body);
-        if (decoded is Map<String, dynamic> && decoded['backup_json'] != null) {
-          final backupJson = decoded['backup_json'] as String;
+      final url = '$defaultSupabaseUrl/rest/v1/backups?user_key=eq.$sanitized&select=backup_json';
+      final res = await httpClient.get(
+        Uri.parse(url),
+        headers: {
+          'apikey': defaultSupabaseAnonKey,
+          'Authorization': 'Bearer $defaultSupabaseAnonKey',
+        },
+      ).timeout(const Duration(seconds: 8));
+
+      if (res.statusCode == 200 && res.body.isNotEmpty && res.body != '[]') {
+        final list = jsonDecode(res.body);
+        if (list is List && list.isNotEmpty && list.first is Map && list.first['backup_json'] != null) {
+          final backupJson = list.first['backup_json'] as String;
           final backupService = BackupService();
           final success = await backupService.restoreBackup(backupJson);
           if (success) return true;
         }
       }
     } catch (e) {
-      if (kDebugMode) print('Firebase restoreBackup error: $e');
+      if (kDebugMode) print('Supabase restoreBackup error: $e');
     }
 
     // 2. Fallback to Cloudinary backup

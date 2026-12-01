@@ -117,8 +117,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             ),
             Text(
               lang.tr(
-                en: 'Firebase Cloud & Local Protected Vault',
-                hi: 'Google Firebase व फ़ोन में सुरक्षित रिकॉर्ड्स',
+                en: 'Supabase Cloud & Local Protected Vault',
+                hi: 'Supabase क्लाउड व फ़ोन में सुरक्षित रिकॉर्ड्स',
               ),
               style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.primaryGold),
             ),
@@ -132,8 +132,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                   icon: Icons.delete_sweep_rounded,
                   title: lang.tr(en: 'Recycle Bin is Empty', hi: 'रीसायकल बिन खाली है'),
                   message: lang.tr(
-                    en: 'Whenever you delete any party, bill, or payment, a copy is automatically preserved here and in Firebase.',
-                    hi: 'जब भी आप कोई पार्टी, बिल या पेमेंट डिलीट करेंगे, उसकी एक सुरक्षित कॉपी यहाँ और Firebase में हमेशा सेफ़ रहेगी।',
+                    en: 'Whenever you delete any party, bill, or payment, a copy is automatically preserved here and in Supabase.',
+                    hi: 'जब भी आप कोई पार्टी, बिल या पेमेंट डिलीट करेंगे, उसकी एक सुरक्षित कॉपी यहाँ और Supabase में हमेशा सेफ़ रहेगी।',
                   ),
                 )
               : ListView.separated(
@@ -242,7 +242,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
                                 const Icon(Icons.cloud_done_rounded, size: 12, color: Color(0xFF10B981)),
                                 const SizedBox(width: 4),
                                 const Text(
-                                  'Firebase Vault • ',
+                                  'Supabase Vault • ',
                                   style: TextStyle(fontSize: 10, color: Color(0xFF10B981), fontWeight: FontWeight.w700),
                                 ),
                                 Text(

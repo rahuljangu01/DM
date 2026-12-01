@@ -3,7 +3,7 @@ import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/inventory_item.dart';
 import '../services/audit_service.dart';
-import '../services/firebase_sync_service.dart';
+import '../services/supabase_service.dart';
 
 class InventoryRepository {
   final DatabaseHelper _dbHelper;
@@ -40,7 +40,7 @@ class InventoryRepository {
 
     final cData = item.toMap();
     cData['id'] = id;
-    FirebaseSyncService().pushSingleRecord(collection: 'catalog', id: id.toString(), data: cData).catchError((_) => false);
+    SupabaseService().pushSingleRecord(collection: 'catalog', id: id.toString(), data: cData).catchError((_) => false);
 
     return id;
   }
@@ -61,7 +61,7 @@ class InventoryRepository {
         action: 'UPDATE',
         details: 'Updated design ${item.designCode}',
       );
-      FirebaseSyncService().pushSingleRecord(collection: 'catalog', id: item.id.toString(), data: item.toMap()).catchError((_) => false);
+      SupabaseService().pushSingleRecord(collection: 'catalog', id: item.id.toString(), data: item.toMap()).catchError((_) => false);
     }
     return res;
   }
@@ -80,6 +80,17 @@ class InventoryRepository {
   }
 
   Future<int> deleteItem(int id) async {
+    final item = await getItemById(id);
+    if (item != null) {
+      SupabaseService().archiveDeletedRecord(
+        entityType: 'catalog',
+        entityId: id,
+        title: item.designCode,
+        subtitle: item.itemName,
+        data: item.toMap(),
+      ).catchError((_) => false);
+    }
+
     final db = await _dbHelper.database;
     final res = await db.update(
       DatabaseTables.tableInventoryItems,

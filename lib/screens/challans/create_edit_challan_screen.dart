@@ -13,8 +13,7 @@ import '../../models/document_item.dart';
 import '../../models/party.dart';
 import '../../repositories/document_repository.dart';
 import '../../repositories/party_repository.dart';
-import '../../services/firebase_storage_service.dart';
-import '../../services/firebase_sync_service.dart';
+import '../../services/supabase_service.dart';
 import '../../widgets/interactive_slip_viewer.dart';
 
 class CreateEditChallanScreen extends StatefulWidget {
@@ -77,8 +76,8 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
         _imageBase64 = b64;
       });
 
-      // Background upload to Firebase Storage & Challan Slips Vault for instant direct link
-      FirebaseStorageService().uploadImageFile(saved, folder: 'challan_slips').then((res) {
+      // Background upload to Supabase Storage for instant direct link
+      SupabaseService().uploadImageFile(saved, folder: 'challan_slips').then((res) {
         if (res.success && res.url != null && mounted) {
           setState(() {
             _imageUrl = res.url;
@@ -170,10 +169,10 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
           .map((it) => it.toDocumentItem())
           .toList();
 
-      // Ensure Firebase Storage upload is attempted if not ready yet
+      // Ensure Supabase Storage upload is attempted if not ready yet
       if (_imageUrl == null && _imagePath != null) {
         try {
-          final res = await FirebaseStorageService().uploadImageFile(
+          final res = await SupabaseService().uploadImageFile(
             File(_imagePath!),
             folder: 'challan_slips',
             customName: _docNumber.replaceAll('/', '_'),
@@ -199,9 +198,9 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
 
       final docId = await _docRepo.createDocument(doc);
 
-      // Save slip data + full photo to Firebase cloud in real-time
+      // Save slip data + full photo to Supabase cloud in real-time
       try {
-        final syncService = FirebaseSyncService();
+        final syncService = SupabaseService();
         final cloudMap = Map<String, dynamic>.from(doc.toMap());
         cloudMap['id'] = docId;
         if (_imageUrl != null) {

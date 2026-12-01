@@ -13,8 +13,7 @@ import '../../core/utils/date_formatter.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
-import '../../services/firebase_storage_service.dart';
-import '../../services/firebase_sync_service.dart';
+import '../../services/supabase_service.dart';
 import '../../services/pdf_service.dart';
 import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/interactive_slip_viewer.dart';
@@ -257,10 +256,10 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
       final bytes = await saved.readAsBytes();
       final b64 = base64Encode(bytes);
 
-      // Firebase Storage cloud upload (direct HTTPS link + Challan Slips Vault)
+      // Supabase Storage cloud upload (direct HTTPS link)
       String? uploadedUrl;
       try {
-        final res = await FirebaseStorageService().uploadImageFile(
+        final res = await SupabaseService().uploadImageFile(
           saved,
           folder: 'challan_slips',
           customName: (_doc?.docNumber ?? 'slip').replaceAll('/', '_'),
@@ -285,9 +284,9 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
         whereArgs: [_doc!.id],
       );
 
-      // Instant push to Firebase Cloud Database so it's always safely backed up
+      // Instant push to Supabase Cloud Database so it's always safely backed up
       try {
-        final syncService = FirebaseSyncService();
+        final syncService = SupabaseService();
         final cloudMap = Map<String, dynamic>.from(_doc!.toMap());
         cloudMap['id'] = _doc!.id;
         cloudMap['image_path'] = saved.path;

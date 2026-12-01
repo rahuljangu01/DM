@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/transaction.dart';
-import '../services/firebase_sync_service.dart';
+import '../services/supabase_service.dart';
 import 'party_repository.dart';
 
 class TransactionRepository {
@@ -80,10 +80,10 @@ class TransactionRepository {
       await _partyRepo.recalculatePartyBalance(tx.partyId!);
     }
 
-    // Push transaction to Firebase in real-time
+    // Push transaction to Supabase in real-time
     final txData = tx.toMap();
     txData['id'] = txId;
-    FirebaseSyncService().pushSingleRecord(
+    SupabaseService().pushSingleRecord(
       collection: 'transactions',
       id: txId.toString(),
       data: txData,
@@ -237,8 +237,8 @@ class TransactionRepository {
       },
     );
 
-    // Archive in Firebase Firestore "deleted_records" folder!
-    FirebaseSyncService().archiveDeletedRecord(
+    // Archive in Supabase "deleted_records" table with 🔴 DELETED indicator!
+    SupabaseService().archiveDeletedRecord(
       entityType: 'transaction',
       entityId: txId,
       title: 'Payment #$txId',

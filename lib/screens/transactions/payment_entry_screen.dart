@@ -9,7 +9,7 @@ import '../../models/party.dart';
 import '../../models/transaction.dart';
 import '../../repositories/party_repository.dart';
 import '../../repositories/transaction_repository.dart';
-import '../../services/firebase_sync_service.dart';
+import '../../services/supabase_service.dart';
 
 class PaymentEntryScreen extends StatefulWidget {
   final int? initialPartyId;
@@ -282,7 +282,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
 
       // Real-time Cloud Mirroring
       try {
-        final syncService = FirebaseSyncService();
+        final syncService = SupabaseService();
         final cloudMap = Map<String, dynamic>.from(tx.toMap());
         cloudMap['id'] = txId;
         if (_selectedParty != null) {

@@ -4,7 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dm_lace_surat/core/database/database_helper.dart';
 import 'package:dm_lace_surat/core/security/auth_service.dart';
 import 'package:dm_lace_surat/services/cloud_auth_service.dart';
-import 'package:dm_lace_surat/services/firebase_sync_service.dart';
+import 'package:dm_lace_surat/services/supabase_service.dart';
 
 void main() {
   setUpAll(() {
@@ -47,8 +47,8 @@ void main() {
       expect(result.error, isNot(contains('इस ईमेल पर कोई खाता नहीं मिला')));
     });
 
-    test('FirebaseSyncService uploads full live snapshot to cloud', () async {
-      final syncService = FirebaseSyncService();
+    test('SupabaseService uploads full live snapshot to cloud', () async {
+      final syncService = SupabaseService();
       final result = await syncService.syncAllToCloud();
       expect(result.success, isTrue);
     });

@@ -9,8 +9,7 @@ import '../../core/localization/language_provider.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../models/inventory_item.dart';
 import '../../repositories/inventory_repository.dart';
-import '../../services/firebase_storage_service.dart';
-import '../../services/firebase_sync_service.dart';
+import '../../services/supabase_service.dart';
 
 class AddEditItemScreen extends StatefulWidget {
   final InventoryItem? item;
@@ -125,8 +124,8 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
           _imageBase64 = b64;
         });
 
-        // Background upload to Firebase Storage for direct link
-        FirebaseStorageService().uploadImageFile(savedFile, folder: 'catalog').then((res) {
+        // Background upload to Supabase Storage for direct link
+        SupabaseService().uploadImageFile(savedFile, folder: 'catalog').then((res) {
           if (res.success && res.url != null && mounted) {
             setState(() {
               _imageUrl = res.url;
@@ -230,10 +229,10 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
       final sRateRupees = CurrencyFormatter.parseDouble(_sellingRateController.text);
       final alertQty = double.tryParse(_alertQtyController.text) ?? 50.0;
 
-      // Ensure Firebase Storage upload is attempted if not done yet
+      // Ensure Supabase Storage upload is attempted if not done yet
       if (_imageUrl == null && _imagePath != null && File(_imagePath!).existsSync()) {
         try {
-          final res = await FirebaseStorageService().uploadImageFile(File(_imagePath!), folder: 'catalog');
+          final res = await SupabaseService().uploadImageFile(File(_imagePath!), folder: 'catalog');
           if (res.success && res.url != null) {
             _imageUrl = res.url;
           }
@@ -279,9 +278,9 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
         itemId = widget.item!.id!;
       }
 
-      // Real-time push to Firebase catalog collection
+      // Real-time push to Supabase catalog collection
       try {
-        final syncService = FirebaseSyncService();
+        final syncService = SupabaseService();
         final catalogMap = <String, dynamic>{
           'id': itemId,
           'design_code': _codeController.text.trim().toUpperCase(),

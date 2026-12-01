@@ -6,7 +6,7 @@ import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/document.dart';
 import '../models/document_item.dart';
-import '../services/firebase_sync_service.dart';
+import '../services/supabase_service.dart';
 import 'party_repository.dart';
 
 class DocumentRepository {
@@ -217,7 +217,7 @@ class DocumentRepository {
       } catch (_) {}
     }
 
-    // Push bill with line items and image to Firebase in real-time
+    // Push bill with line items and image to Supabase in real-time
     final billData = doc.toMap();
     billData['id'] = docId;
     if (b64 != null && b64.isNotEmpty) {
@@ -225,14 +225,14 @@ class DocumentRepository {
     }
     billData['items_json'] = jsonEncode(doc.items.map((i) => i.toMap()).toList());
 
-    FirebaseSyncService().pushSingleRecord(
+    SupabaseService().pushSingleRecord(
       collection: 'bills',
       id: docId.toString(),
       data: billData,
     ).catchError((_) => false);
 
     if (doc.isChallan) {
-      FirebaseSyncService().pushSingleRecord(
+      SupabaseService().pushSingleRecord(
         collection: 'challans',
         id: docId.toString(),
         data: billData,
@@ -261,7 +261,7 @@ class DocumentRepository {
     // If local document lacks image, attempt cloud fetch fallback
     if (!doc.hasImage) {
       try {
-        final cloudDoc = await FirebaseSyncService().fetchSingleDocument(id.toString());
+        final cloudDoc = await SupabaseService().fetchSingleDocument(id.toString());
         if (cloudDoc != null && cloudDoc['image_base64'] != null) {
           final cloudB64 = cloudDoc['image_base64'] as String;
           if (cloudB64.isNotEmpty) {
@@ -438,8 +438,8 @@ class DocumentRepository {
       },
     );
 
-    // Archive in Firebase Firestore "deleted_records" folder!
-    FirebaseSyncService().archiveDeletedRecord(
+    // Archive in Supabase cloud "deleted_records" table with 🔴 DELETED indicator!
+    SupabaseService().archiveDeletedRecord(
       entityType: 'bill',
       entityId: docId,
       title: doc.docNumber,

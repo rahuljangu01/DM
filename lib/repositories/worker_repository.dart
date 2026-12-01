@@ -6,7 +6,7 @@ import '../models/worker_attendance.dart';
 import '../models/machine_katai_entry.dart';
 import '../models/worker_payment.dart';
 import '../services/audit_service.dart';
-import '../services/firebase_sync_service.dart';
+import '../services/supabase_service.dart';
 
 class WorkerRepository {
   final DatabaseHelper _dbHelper;
@@ -32,7 +32,7 @@ class WorkerRepository {
     );
     final wData = worker.toMap();
     wData['id'] = id;
-    FirebaseSyncService().pushSingleRecord(collection: 'workers', id: id.toString(), data: wData).catchError((_) => false);
+    SupabaseService().pushSingleRecord(collection: 'workers', id: id.toString(), data: wData).catchError((_) => false);
     return id;
   }
 
@@ -52,12 +52,23 @@ class WorkerRepository {
         action: 'UPDATE',
         details: 'Updated Karigar: ${worker.name}',
       );
-      FirebaseSyncService().pushSingleRecord(collection: 'workers', id: worker.id.toString(), data: worker.toMap()).catchError((_) => false);
+      SupabaseService().pushSingleRecord(collection: 'workers', id: worker.id.toString(), data: worker.toMap()).catchError((_) => false);
     }
     return count;
   }
 
   Future<int> deleteWorker(int id) async {
+    final worker = await getWorkerById(id);
+    if (worker != null) {
+      SupabaseService().archiveDeletedRecord(
+        entityType: 'worker',
+        entityId: id,
+        title: worker.name,
+        subtitle: worker.phone,
+        data: worker.toMap(),
+      ).catchError((_) => false);
+    }
+
     final db = await _dbHelper.database;
     // Soft delete by setting is_active = 0
     final count = await db.update(
@@ -253,7 +264,7 @@ class WorkerRepository {
     );
     final kData = entry.toMap();
     kData['id'] = id;
-    FirebaseSyncService().pushSingleRecord(collection: 'machine_katai', id: id.toString(), data: kData).catchError((_) => false);
+    SupabaseService().pushSingleRecord(collection: 'machine_katai', id: id.toString(), data: kData).catchError((_) => false);
     return id;
   }
 
@@ -350,7 +361,7 @@ class WorkerRepository {
     );
     final pData = payment.toMap();
     pData['id'] = id;
-    FirebaseSyncService().pushSingleRecord(collection: 'worker_payments', id: id.toString(), data: pData).catchError((_) => false);
+    SupabaseService().pushSingleRecord(collection: 'worker_payments', id: id.toString(), data: pData).catchError((_) => false);
     return id;
   }
 

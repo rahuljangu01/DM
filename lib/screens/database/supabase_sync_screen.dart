@@ -1,0 +1,577 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/database/database_helper.dart';
+import '../../core/database/database_tables.dart';
+import '../../core/localization/language_provider.dart';
+import '../../services/supabase_service.dart';
+
+class SupabaseSyncScreen extends StatefulWidget {
+  const SupabaseSyncScreen({super.key});
+
+  @override
+  State<SupabaseSyncScreen> createState() => _SupabaseSyncScreenState();
+}
+
+class _SupabaseSyncScreenState extends State<SupabaseSyncScreen> {
+  final SupabaseService _supabaseService = SupabaseService();
+  final TextEditingController _urlController = TextEditingController();
+  final TextEditingController _anonKeyController = TextEditingController();
+
+  bool _isLoading = true;
+  bool _isSyncing = false;
+  bool _autoSyncEnabled = true;
+  String? _lastSyncTime;
+
+  int _localBillsCount = 0;
+  int _localPhotosCount = 0;
+  int _localTxsCount = 0;
+  int _localCatalogCount = 0;
+  int _localPartiesCount = 0;
+  int _localWorkersCount = 0;
+  int _localKataiCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettingsAndCounts();
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _anonKeyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSettingsAndCounts() async {
+    setState(() => _isLoading = true);
+
+    final url = await _supabaseService.getSupabaseUrl();
+    final key = await _supabaseService.getAnonKey();
+    final autoSync = await _supabaseService.isAutoSyncEnabled();
+    final lastSync = await _supabaseService.getLastSyncTime();
+
+    final db = await DatabaseHelper.instance.database;
+    final bills = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableDocuments};');
+    final photos = await db.rawQuery(
+        'SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableDocuments} WHERE (image_path IS NOT NULL AND image_path != "") OR (image_base64 IS NOT NULL AND image_base64 != "") OR (image_url IS NOT NULL AND image_url != "");');
+    final txs = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableTransactions};');
+    final catalog = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableInventoryItems};');
+    final parties = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableParties};');
+    final workers = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableWorkers};');
+    final katai = await db.rawQuery('SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableMachineKataiEntries};');
+
+    if (mounted) {
+      setState(() {
+        _urlController.text = url;
+        _anonKeyController.text = key;
+        _autoSyncEnabled = autoSync;
+        _lastSyncTime = lastSync;
+        _localBillsCount = (bills.first['cnt'] as int?) ?? 0;
+        _localPhotosCount = (photos.first['cnt'] as int?) ?? 0;
+        _localTxsCount = (txs.first['cnt'] as int?) ?? 0;
+        _localCatalogCount = (catalog.first['cnt'] as int?) ?? 0;
+        _localPartiesCount = (parties.first['cnt'] as int?) ?? 0;
+        _localWorkersCount = (workers.first['cnt'] as int?) ?? 0;
+        _localKataiCount = (katai.first['cnt'] as int?) ?? 0;
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _handleSyncNow(LanguageProvider lang) async {
+    HapticFeedback.mediumImpact();
+    setState(() => _isSyncing = true);
+
+    final result = await _supabaseService.syncAllToCloud();
+
+    if (!mounted) return;
+    setState(() {
+      _isSyncing = false;
+      _lastSyncTime = result.timestamp.toIso8601String();
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: result.success ? const Color(0xFF10B981) : Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _saveSettings(LanguageProvider lang) async {
+    await _supabaseService.saveSettings(
+      supabaseUrl: _urlController.text.trim(),
+      anonKey: _anonKeyController.text.trim(),
+      autoSync: _autoSyncEnabled,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(lang.tr(en: 'Settings saved successfully!', hi: 'सेटिंग्स सफलतापूर्वक सुरक्षित हो गईं!')),
+        backgroundColor: const Color(0xFF10B981),
+      ),
+    );
+  }
+
+  void _copySqlScript(LanguageProvider lang) {
+    Clipboard.setData(const ClipboardData(text: _supabaseSqlSchema));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(lang.tr(
+          en: 'Supabase SQL schema copied! Paste it in Supabase SQL Editor.',
+          hi: 'Supabase SQL कोड कॉपी हो गया! इसे Supabase के SQL Editor में पेस्ट करें।',
+        )),
+        backgroundColor: const Color(0xFF2563EB),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = Provider.of<LanguageProvider>(context);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        title: Text(
+          lang.tr(en: 'Supabase Cloud Sync', hi: 'Supabase क्लाउड सिंक'),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: const Color(0xFF0F172A),
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Top Status Card
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF3ECF8E).withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(Icons.cloud_done_rounded, color: Color(0xFF3ECF8E), size: 28),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Supabase Database & Storage',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    lang.tr(
+                                      en: '100% Free • Multi-tenant • Direct Photo Links',
+                                      hi: '100% मुफ़्त • यूज़र-आधारित • डायरेक्ट फ़ोटो लिंक',
+                                    ),
+                                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Divider(color: Colors.white.withValues(alpha: 0.1)),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              lang.tr(en: 'Last Synced:', hi: 'अंतिम सिंक:'),
+                              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                            ),
+                            Text(
+                              _lastSyncTime != null
+                                  ? _lastSyncTime!.substring(0, 16).replaceAll('T', ' ')
+                                  : lang.tr(en: 'Never', hi: 'कभी नहीं'),
+                              style: const TextStyle(color: Color(0xFF3ECF8E), fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Action Buttons: Sync Now & Copy SQL
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _isSyncing ? null : () => _handleSyncNow(lang),
+                          icon: _isSyncing
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : const Icon(Icons.sync_rounded),
+                          label: Text(lang.tr(en: 'Sync Now', hi: 'अभी सिंक करें')),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF3ECF8E),
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            elevation: 2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      OutlinedButton.icon(
+                        onPressed: () => _copySqlScript(lang),
+                        icon: const Icon(Icons.code_rounded, size: 18),
+                        label: Text(lang.tr(en: 'Copy SQL', hi: 'SQL कॉपी')),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0F172A),
+                          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // Local Data Overview Grid
+                  Text(
+                    lang.tr(en: 'LOCAL DATA COUNTS', hi: 'स्थानीय डेटा सारांश'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _buildCountBadge('पार्टियां', '$_localPartiesCount', const Color(0xFF2563EB)),
+                      const SizedBox(width: 8),
+                      _buildCountBadge('बिल व चालान', '$_localBillsCount', const Color(0xFF10B981)),
+                      const SizedBox(width: 8),
+                      _buildCountBadge('डिज़ाइन फोटो', '$_localCatalogCount', const Color(0xFF9333EA)),
+                      const SizedBox(width: 8),
+                      _buildCountBadge('कारीगर', '$_localWorkersCount', const Color(0xFFEA580C)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      _buildCountBadge('पर्ची फोटो', '$_localPhotosCount', const Color(0xFF0D9488)),
+                      const SizedBox(width: 8),
+                      _buildCountBadge('लेन-देन', '$_localTxsCount', const Color(0xFF4F46E5)),
+                      const SizedBox(width: 8),
+                      _buildCountBadge('कटाई एंट्रीज़', '$_localKataiCount', const Color(0xFFE11D48)),
+                    ],
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // Connection Settings Card
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          lang.tr(en: 'Supabase Credentials', hi: 'Supabase प्रोजेक्ट सेटिंग्स'),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _urlController,
+                          decoration: InputDecoration(
+                            labelText: lang.tr(en: 'Project URL', hi: 'प्रोजेक्ट URL'),
+                            hintText: 'https://xyzcompany.supabase.co',
+                            prefixIcon: const Icon(Icons.link_rounded),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _anonKeyController,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            labelText: lang.tr(en: 'Anon Key (Public)', hi: 'Anon पब्लिक Key'),
+                            hintText: 'eyJhbGciOi...',
+                            prefixIcon: const Icon(Icons.vpn_key_outlined),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(lang.tr(en: 'Auto-sync in background', hi: 'बैकग्राउंड में ऑटो-सिंक')),
+                          subtitle: Text(lang.tr(
+                            en: 'Sync automatically when online',
+                            hi: 'इंटरनेट होने पर अपने आप सुरक्षित सिंक करें',
+                          )),
+                          value: _autoSyncEnabled,
+                          activeTrackColor: const Color(0xFF3ECF8E),
+                          onChanged: (val) => setState(() => _autoSyncEnabled = val),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () => _saveSettings(lang),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0F172A),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: Text(lang.tr(en: 'Save Settings', hi: 'सेटिंग्स सेव करें')),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // Open Supabase Web Console Button
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://supabase.com/dashboard'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: Text(lang.tr(en: 'Open Supabase Dashboard', hi: 'Supabase डैशबोर्ड खोलें')),
+                      style: TextButton.styleFrom(foregroundColor: const Color(0xFF2563EB)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildCountBadge(String label, String count, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
+        ),
+        child: Column(
+          children: [
+            Text(count, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(fontSize: 10.5, color: color, fontWeight: FontWeight.w600),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const String _supabaseSqlSchema = '''
+-- ==========================================================
+-- DM LACE SURAT - SUPABASE COMPLETE DATABASE & STORAGE SCHEMA
+-- ==========================================================
+
+-- 1. Users Table (Multi-tenant profile)
+CREATE TABLE IF NOT EXISTS public.users (
+  id BIGSERIAL PRIMARY KEY,
+  user_key TEXT UNIQUE NOT NULL,
+  name TEXT,
+  email TEXT,
+  phone TEXT,
+  shop_name TEXT,
+  role TEXT DEFAULT 'merchant_owner',
+  last_active_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. Parties Table
+CREATE TABLE IF NOT EXISTS public.parties (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  gst_number TEXT,
+  balance_paise BIGINT DEFAULT 0,
+  balance_type TEXT DEFAULT 'receivable',
+  is_deleted BOOLEAN DEFAULT FALSE,
+  status TEXT DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 3. Documents (Bills & Challans) Table
+CREATE TABLE IF NOT EXISTS public.documents (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  doc_number TEXT NOT NULL,
+  doc_type TEXT DEFAULT 'bill',
+  trade_type TEXT DEFAULT 'sale',
+  party_id BIGINT,
+  doc_date TEXT,
+  total_amount_paise BIGINT DEFAULT 0,
+  payment_status TEXT DEFAULT 'unpaid',
+  image_url TEXT,
+  image_path TEXT,
+  is_deleted BOOLEAN DEFAULT FALSE,
+  status TEXT DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 4. Catalog Items (Lace Designs) Table
+CREATE TABLE IF NOT EXISTS public.catalog_items (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  design_code TEXT NOT NULL,
+  item_name TEXT,
+  category TEXT,
+  rate_paise BIGINT DEFAULT 0,
+  image_url TEXT,
+  image_path TEXT,
+  is_deleted BOOLEAN DEFAULT FALSE,
+  status TEXT DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 5. Workers (Karigars) Table
+CREATE TABLE IF NOT EXISTS public.workers (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  phone TEXT,
+  monthly_salary_paise BIGINT DEFAULT 0,
+  machine_number TEXT,
+  is_deleted BOOLEAN DEFAULT FALSE,
+  status TEXT DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 6. Worker Attendance Table
+CREATE TABLE IF NOT EXISTS public.worker_attendance (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  worker_id BIGINT,
+  date TEXT,
+  status TEXT, -- P, A, H
+  hours_worked DOUBLE PRECISION DEFAULT 12.0,
+  katai_meters DOUBLE PRECISION DEFAULT 0.0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 7. Worker Payments Table
+CREATE TABLE IF NOT EXISTS public.worker_payments (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  worker_id BIGINT,
+  amount_paise BIGINT DEFAULT 0,
+  payment_date TEXT,
+  payment_type TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 8. Machine Katai Table
+CREATE TABLE IF NOT EXISTS public.machine_katai (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  worker_id BIGINT,
+  machine_number TEXT,
+  date TEXT,
+  meters DOUBLE PRECISION DEFAULT 0.0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 9. Transactions (Payments & Receipts) Table
+CREATE TABLE IF NOT EXISTS public.transactions (
+  id BIGINT,
+  user_id TEXT NOT NULL,
+  party_id BIGINT,
+  amount_paise BIGINT DEFAULT 0,
+  payment_mode TEXT,
+  tx_date TEXT,
+  narration TEXT,
+  is_deleted BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (id, user_id)
+);
+
+-- 10. Deleted Records (Recycle Bin with full details)
+CREATE TABLE IF NOT EXISTS public.deleted_records (
+  id BIGSERIAL PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id BIGINT,
+  title TEXT,
+  subtitle TEXT,
+  details_json TEXT,
+  status TEXT DEFAULT '🔴 DELETED FROM FRONTEND (हटाया गया)',
+  is_deleted BOOLEAN DEFAULT TRUE,
+  deleted_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 11. Storage Buckets (Public for instant image viewing)
+INSERT INTO storage.buckets (id, name, public) 
+VALUES ('catalog_images', 'catalog_images', true), 
+       ('challan_slips', 'challan_slips', true)
+ON CONFLICT (id) DO NOTHING;
+
+-- Public Storage Read Policy (Allows anyone with the URL to view image directly)
+CREATE POLICY "Public Access" ON storage.objects FOR SELECT USING (true);
+CREATE POLICY "Public Upload" ON storage.objects FOR INSERT WITH CHECK (true);
+CREATE POLICY "Public Update" ON storage.objects FOR UPDATE USING (true);
+''';

@@ -29,6 +29,9 @@ class CloudinaryService {
 
   final DatabaseHelper _dbHelper;
 
+  @visibleForTesting
+  static http.Client? testClient;
+
   CloudinaryService({DatabaseHelper? dbHelper})
       : _dbHelper = dbHelper ?? DatabaseHelper.instance;
 
@@ -90,14 +93,14 @@ class CloudinaryService {
       final request = http.MultipartRequest('POST', uri);
 
       request.fields['upload_preset'] = uploadPreset;
-      request.fields['folder'] = 'slips';
+      request.fields['folder'] = tag ?? 'slips';
       if (tag != null && tag.isNotEmpty) {
         request.fields['tags'] = tag;
       }
 
       request.files.add(await http.MultipartFile.fromPath('file', file.path));
 
-      final streamedResponse = await request.send();
+      final streamedResponse = testClient != null ? await testClient!.send(request) : await request.send();
       final response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
@@ -135,7 +138,7 @@ class CloudinaryService {
       final request = http.MultipartRequest('POST', uri);
 
       request.fields['upload_preset'] = uploadPreset;
-      request.fields['folder'] = 'slips';
+      request.fields['folder'] = tag ?? 'slips';
       if (tag != null && tag.isNotEmpty) {
         request.fields['tags'] = tag;
       }
@@ -148,7 +151,7 @@ class CloudinaryService {
         ),
       );
 
-      final streamedResponse = await request.send();
+      final streamedResponse = testClient != null ? await testClient!.send(request) : await request.send();
       final response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode == 200 || response.statusCode == 201) {

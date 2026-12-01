@@ -4,7 +4,7 @@ import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/party.dart';
 import '../services/audit_service.dart';
-import '../services/firebase_sync_service.dart';
+import '../services/supabase_service.dart';
 
 class PartyRepository {
   final DatabaseHelper _dbHelper;
@@ -25,7 +25,7 @@ class PartyRepository {
       action: 'CREATE',
       details: 'Added ${party.type}: ${party.name}',
     );
-    FirebaseSyncService().pushSingleParty(party.copyWith(id: id).toMap(), id).catchError((_) => false);
+    SupabaseService().pushSingleParty(party.copyWith(id: id).toMap(), id).catchError((_) => false);
     return id;
   }
 
@@ -45,7 +45,7 @@ class PartyRepository {
         action: 'UPDATE',
         details: 'Updated ${party.name}',
       );
-      FirebaseSyncService().pushSingleParty(party.toMap(), party.id!).catchError((_) => false);
+      SupabaseService().pushSingleParty(party.toMap(), party.id!).catchError((_) => false);
     }
     return count;
   }
@@ -114,7 +114,7 @@ class PartyRepository {
     return docCount == 0 && txCount == 0;
   }
 
-  /// Delete or archive party with automatic Recycle Bin & Firebase archive
+  /// Delete or archive party with automatic Recycle Bin & Supabase archive
   Future<bool> deleteParty(int partyId) async {
     final db = await _dbHelper.database;
     final party = await getPartyById(partyId);
@@ -134,8 +134,8 @@ class PartyRepository {
         },
       );
 
-      // Archive in Firebase Firestore "deleted_records" folder!
-      FirebaseSyncService().archiveDeletedRecord(
+      // Archive in Supabase "deleted_records" table with 🔴 DELETED indicator!
+      SupabaseService().archiveDeletedRecord(
         entityType: 'party',
         entityId: partyId,
         title: party.name,
