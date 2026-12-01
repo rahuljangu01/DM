@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dm_lace_surat/core/database/database_helper.dart';
 import 'package:dm_lace_surat/core/security/auth_service.dart';
 import 'package:dm_lace_surat/services/cloud_auth_service.dart';
+import 'package:dm_lace_surat/services/realtime_session_service.dart';
 import 'package:dm_lace_surat/services/supabase_service.dart';
 
 void main() {
@@ -87,6 +88,99 @@ void main() {
       final authKeys = await db.query('app_settings', where: "setting_key LIKE 'auth_%'");
       expect(users, isEmpty);
       expect(authKeys, isEmpty);
+    });
+
+    test('login fails and clears cache when Supabase confirms user was deleted', () async {
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      CloudAuthService.enableTestMemoryCache = false;
+      CloudAuthService.testClient = MockClient((request) async {
+        // Server returns 200 [] -> user deleted in Supabase DB
+        return http.Response('[]', 200);
+      });
+      addTearDown(() {
+        CloudAuthService.testClient = null;
+        CloudAuthService.enableTestMemoryCache = true;
+      });
+
+      final db = await DatabaseHelper.instance.database;
+      await db.insert('app_users', {
+        'name': 'Deleted User',
+        'email': 'deleted@dmlace.com',
+        'password_hash': AuthService.hashPassword('password123'),
+        'created_at': DateTime.now().toIso8601String(),
+      });
+
+      final loginRes = await AuthService.login(
+        email: 'deleted@dmlace.com',
+        password: 'password123',
+      );
+
+      expect(loginRes.success, isFalse);
+      expect(loginRes.error, contains('हटा दिया गया'));
+      final remaining = await db.query('app_users', where: 'email = ?', whereArgs: ['deleted@dmlace.com']);
+      expect(remaining, isEmpty);
+    });
+
+    test('RealtimeSessionService forces immediate logout on WebSocket DELETE event', () async {
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      bool userExistsInCloud = false;
+      CloudAuthService.enableTestMemoryCache = false;
+      CloudAuthService.testClient = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path.contains('/users')) {
+          userExistsInCloud = true;
+          return http.Response('[]', 201);
+        }
+        if (request.method == 'GET' && request.url.path.contains('/users')) {
+          return userExistsInCloud
+              ? http.Response(
+                  jsonEncode([
+                    {
+                      'user_key': 'socket_dmlace_com',
+                      'email': 'socket@dmlace.com',
+                      'name': 'Socket Test',
+                      'password_hash': AuthService.hashPassword('password123'),
+                    }
+                  ]),
+                  200,
+                )
+              : http.Response('[]', 200);
+        }
+        return http.Response('[]', 200);
+      });
+      addTearDown(() async {
+        CloudAuthService.testClient = null;
+        CloudAuthService.enableTestMemoryCache = true;
+        await RealtimeSessionService.instance.stopWatching();
+      });
+
+      final signUpRes = await AuthService.signUp(
+        name: 'Socket Test',
+        email: 'socket@dmlace.com',
+        password: 'password123',
+      );
+      expect(signUpRes.success, isTrue);
+
+      final loginRes = await AuthService.login(
+        email: 'socket@dmlace.com',
+        password: 'password123',
+      );
+      expect(loginRes.success, isTrue);
+      expect(await AuthService.isLoggedIn(), isTrue);
+
+      bool revokedCallbackFired = false;
+      await RealtimeSessionService.instance.startWatchingForCurrentUser(
+        onSessionRevoked: () => revokedCallbackFired = true,
+      );
+      expect(RealtimeSessionService.instance.isWatching, isTrue);
+
+      // Simulate real-time WebSocket Postgres DELETE payload from Supabase `users` table
+      await RealtimeSessionService.instance.handleRemoteDeletePayload({
+        'user_key': 'socket_dmlace_com',
+        'email': 'socket@dmlace.com',
+      });
+
+      expect(revokedCallbackFired, isTrue);
+      expect(await AuthService.isLoggedIn(), isFalse);
     });
   });
 }

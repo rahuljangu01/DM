@@ -11,6 +11,7 @@ class AuthService {
   static String? _cachedUserName;
   static bool _isLoggedIn = false;
   static bool bypassAuthForTesting = false;
+  static void Function()? onSessionEnded;
 
   static bool get isLoggedInSync => bypassAuthForTesting || _isLoggedIn;
 
@@ -157,6 +158,23 @@ class AuthService {
 
     try {
       final db = await DatabaseHelper.instance.database;
+
+      // Authoritative online check against Supabase `users` table:
+      // If the user was deleted from the database, block login immediately (even if cached locally)!
+      final cloudStatus = await CloudAuthService.checkUserStatusOnline(cleanEmail);
+      if (cloudStatus.onlineChecked && !cloudStatus.exists) {
+        await db.delete(
+          DatabaseTables.tableAppUsers,
+          where: 'email = ?',
+          whereArgs: [cleanEmail],
+        );
+        return (
+          success: false,
+          error: 'यह खाता डेटाबेस में मौजूद नहीं है या हटा दिया गया है। कृपया नया साइन अप करें।',
+          user: null,
+        );
+      }
+
       final rows = await db.query(
         DatabaseTables.tableAppUsers,
         where: 'email = ?',
@@ -165,8 +183,8 @@ class AuthService {
       );
 
       if (rows.isEmpty) {
-        // If not found in local DB (e.g. fresh install/reinstall), check Online Cloud Database
-        final cloudUser = await CloudAuthService.fetchUserFromCloud(cleanEmail);
+        // If not found in local DB (e.g. fresh install/reinstall), verify Online Cloud Database
+        final cloudUser = cloudStatus.user;
         if (cloudUser == null) {
           return (
             success: false,
@@ -426,6 +444,38 @@ class AuthService {
       await db.rawInsert(
         'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
         ['auth_logged_in_email', '', now],
+      );
+    } catch (_) {}
+    onSessionEnded?.call();
+  }
+
+  /// Immediate session revocation when active user is deleted from Supabase database
+  static Future<void> forceRevokeDeletedUser(String email) async {
+    final cleanEmail = email.toLowerCase().trim();
+    _cachedCurrentUser = null;
+    _cachedUserName = null;
+    _isLoggedIn = false;
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final now = DateTime.now().toIso8601String();
+      if (cleanEmail.isNotEmpty) {
+        await db.delete(
+          DatabaseTables.tableAppUsers,
+          where: 'email = ?',
+          whereArgs: [cleanEmail],
+        );
+      }
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
+        ['auth_is_logged_in', 'false', now],
+      );
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
+        ['auth_logged_in_email', '', now],
+      );
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
+        ['auth_logged_in_name', '', now],
       );
     } catch (_) {}
   }

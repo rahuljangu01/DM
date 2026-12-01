@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
-import 'cloudinary_service.dart';
 import 'cloud_auth_service.dart';
 
 class SupabaseUploadResult {
@@ -239,8 +238,27 @@ class SupabaseService {
     };
   }
 
-  /// Upload an image file directly to Supabase Storage Bucket
+  static String _inferContentType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.mp4')) return 'video/mp4';
+    if (lower.endsWith('.mov')) return 'video/quicktime';
+    if (lower.endsWith('.webm')) return 'video/webm';
+    return 'image/jpeg';
+  }
+
+  /// Upload any image or video file directly to Supabase Storage Bucket (NO Cloudinary)
   Future<SupabaseUploadResult> uploadImageFile(
+    File file, {
+    String folder = 'catalog',
+    String? customName,
+  }) async {
+    return uploadMediaFile(file, folder: folder, customName: customName);
+  }
+
+  /// Upload image or video file to Supabase Storage
+  Future<SupabaseUploadResult> uploadMediaFile(
     File file, {
     String folder = 'catalog',
     String? customName,
@@ -250,18 +268,26 @@ class SupabaseService {
         return const SupabaseUploadResult(success: false, errorMessage: 'File not found');
       }
       final bytes = await file.readAsBytes();
+      final origPath = file.path.toLowerCase();
+      String ext = '.jpg';
+      if (origPath.endsWith('.png')) ext = '.png';
+      if (origPath.endsWith('.webp')) ext = '.webp';
+      if (origPath.endsWith('.mp4')) ext = '.mp4';
+      if (origPath.endsWith('.mov')) ext = '.mov';
+      if (origPath.endsWith('.webm')) ext = '.webm';
+
       final cleanName = customName?.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
       final fileName = cleanName != null
-          ? '$cleanName.jpg'
-          : '${folder}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          ? '$cleanName$ext'
+          : '${folder}_${DateTime.now().millisecondsSinceEpoch}$ext';
       return await uploadBytes(bytes, folder: folder, filename: fileName);
     } catch (e) {
       return SupabaseUploadResult(success: false, errorMessage: e.toString());
     }
   }
 
-  /// Upload raw image bytes to Supabase Storage Bucket.
-  /// Generates a direct, public, permanent URL that opens the image directly in any browser!
+  /// Upload raw image or video bytes exclusively to Supabase Storage Bucket.
+  /// Generates a direct, public, permanent URL that opens directly in any browser!
   Future<SupabaseUploadResult> uploadBytes(
     Uint8List bytes, {
     String folder = 'catalog',
@@ -275,6 +301,7 @@ class SupabaseService {
     final actualFileName = filename ?? '${folder}_${DateTime.now().millisecondsSinceEpoch}.jpg';
     final bucket = folder == 'catalog' ? 'catalog_images' : 'challan_slips';
     final storagePath = '$userKey/$actualFileName';
+    final contentType = _inferContentType(actualFileName);
 
     // Official Supabase Storage REST endpoint
     final uploadUri = Uri.parse('$supabaseUrl/storage/v1/object/$bucket/$storagePath');
@@ -287,12 +314,12 @@ class SupabaseService {
             headers: {
               'apikey': anonKey,
               'Authorization': 'Bearer $anonKey',
-              'Content-Type': 'image/jpeg',
+              'Content-Type': contentType,
               'x-upsert': 'true',
             },
             body: bytes,
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return SupabaseUploadResult(
@@ -305,37 +332,22 @@ class SupabaseService {
         if (kDebugMode) {
           print('Supabase Storage response ${response.statusCode}: ${response.body}');
         }
-      }
-    } catch (e) {
-      if (kDebugMode) print('Supabase Storage upload error: $e');
-    }
-
-    // Direct Cloud CDN Fallback: Upload to Cloudinary so clicking the link
-    // opens and displays the uploaded image directly in any browser if bucket not created yet.
-    try {
-      final cRes = await CloudinaryService(dbHelper: _dbHelper).uploadBytes(
-        bytes,
-        filename: actualFileName,
-        tag: folder,
-      );
-      if (cRes.success && cRes.url != null && cRes.url!.isNotEmpty) {
         return SupabaseUploadResult(
-          success: true,
-          url: cRes.url!,
+          success: false,
           storagePath: storagePath,
           sizeBytes: bytes.length,
+          errorMessage: 'Supabase Storage HTTP ${response.statusCode}: ${response.body}',
         );
       }
     } catch (e) {
-      if (kDebugMode) print('Cloudinary fallback upload error: $e');
+      if (kDebugMode) print('Supabase Storage upload error: $e');
+      return SupabaseUploadResult(
+        success: false,
+        storagePath: storagePath,
+        sizeBytes: bytes.length,
+        errorMessage: 'Supabase upload error: $e',
+      );
     }
-
-    return SupabaseUploadResult(
-      success: false,
-      storagePath: storagePath,
-      sizeBytes: bytes.length,
-      errorMessage: 'Upload failed or device is offline.',
-    );
   }
 
   /// Sync all shop data to Supabase (User-scoped multi-tenant tables)

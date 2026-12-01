@@ -10,7 +10,11 @@ import 'core/security/pin_service.dart';
 import 'core/security/auth_service.dart';
 import 'core/security/privacy_provider.dart';
 import 'core/localization/language_provider.dart';
+import 'services/realtime_session_service.dart';
+import 'screens/auth/auth_screen.dart';
 import 'screens/splash_screen.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -102,7 +106,7 @@ void main() async {
   );
 }
 
-class DmLaceApp extends StatelessWidget {
+class DmLaceApp extends StatefulWidget {
   final bool hasPin;
   final LanguageProvider? languageProvider;
 
@@ -113,8 +117,56 @@ class DmLaceApp extends StatelessWidget {
   });
 
   @override
+  State<DmLaceApp> createState() => _DmLaceAppState();
+}
+
+class _DmLaceAppState extends State<DmLaceApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initRealtimeSessionGuard();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      RealtimeSessionService.instance.verifyNow();
+    }
+  }
+
+  void _initRealtimeSessionGuard() {
+    RealtimeSessionService.instance.startWatchingForCurrentUser(
+      onSessionRevoked: _handleForceLogout,
+    );
+  }
+
+  void _handleForceLogout() {
+    final nav = appNavigatorKey.currentState;
+    if (nav == null) return;
+    final ctx = nav.context;
+    ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+      const SnackBar(
+        content: Text('⚠️ आपका खाता डेटाबेस से हटा दिया गया है, इसलिए तुरंत लॉगआउट किया गया।'),
+        backgroundColor: Color(0xFFDC2626),
+        duration: Duration(seconds: 4),
+      ),
+    );
+    nav.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const AuthScreen(initialIsSignUp: false)),
+      (route) => false,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final lang = languageProvider ?? LanguageProvider();
+    final lang = widget.languageProvider ?? LanguageProvider();
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<LanguageProvider>.value(value: lang),
@@ -123,10 +175,11 @@ class DmLaceApp extends StatelessWidget {
       child: Consumer<LanguageProvider>(
         builder: (context, langProvider, _) {
           return MaterialApp(
+            navigatorKey: appNavigatorKey,
             title: AppStrings.appName,
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme,
-            home: SplashScreen(hasPinConfigured: hasPin),
+            home: SplashScreen(hasPinConfigured: widget.hasPin),
           );
         },
       ),

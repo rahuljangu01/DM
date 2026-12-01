@@ -75,9 +75,13 @@ class CloudAuthService {
     }
   }
 
-  /// Fetch user credentials strictly from Supabase `users` table (no legacy Cloudinary data)
-  static Future<Map<String, dynamic>?> fetchUserFromCloud(String email, {http.Client? client}) async {
-    if (email.trim().isEmpty) return null;
+  /// Authoritative online check against Supabase `users` table.
+  /// Returns `onlineChecked: true, exists: false` if server confirms the user row was deleted.
+  static Future<({bool onlineChecked, bool exists, Map<String, dynamic>? user})> checkUserStatusOnline(
+    String email, {
+    http.Client? client,
+  }) async {
+    if (email.trim().isEmpty) return (onlineChecked: false, exists: false, user: null);
     final sanitized = sanitizeEmail(email);
     final httpClient = client ?? testClient ?? http.Client();
 
@@ -89,23 +93,38 @@ class CloudAuthService {
           'apikey': defaultSupabaseAnonKey,
           'Authorization': 'Bearer $defaultSupabaseAnonKey',
         },
-      ).timeout(const Duration(seconds: 6));
+      ).timeout(const Duration(seconds: 5));
 
-      if (res.statusCode == 200 && res.body.isNotEmpty && res.body != '[]') {
+      if (res.statusCode == 200) {
         final list = jsonDecode(res.body);
         if (list is List && list.isNotEmpty && list.first is Map) {
-          return Map<String, dynamic>.from(list.first as Map);
+          return (
+            onlineChecked: true,
+            exists: true,
+            user: Map<String, dynamic>.from(list.first as Map),
+          );
         }
+        // Server responded cleanly with []: user does NOT exist / was deleted from DB!
+        if (enableTestMemoryCache && _inMemoryCloudCache.containsKey(sanitized)) {
+          return (onlineChecked: true, exists: true, user: _inMemoryCloudCache[sanitized]);
+        }
+        return (onlineChecked: true, exists: false, user: null);
       }
     } catch (e) {
-      if (kDebugMode) print('Supabase fetchUser error: $e');
+      if (kDebugMode) print('Supabase checkUserStatusOnline error: $e');
     }
 
     if (enableTestMemoryCache && _inMemoryCloudCache.containsKey(sanitized)) {
-      return _inMemoryCloudCache[sanitized];
+      return (onlineChecked: true, exists: true, user: _inMemoryCloudCache[sanitized]);
     }
 
-    return null;
+    return (onlineChecked: false, exists: true, user: null);
+  }
+
+  /// Fetch user credentials strictly from Supabase `users` table
+  static Future<Map<String, dynamic>?> fetchUserFromCloud(String email, {http.Client? client}) async {
+    final status = await checkUserStatusOnline(email, client: client);
+    return status.user;
   }
 
   /// Backup full shop database strictly to Supabase `backups` table under user's email

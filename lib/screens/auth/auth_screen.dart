@@ -8,6 +8,7 @@ import '../../core/database/database_helper.dart';
 import '../../core/database/database_tables.dart';
 import '../../core/security/auth_service.dart';
 import '../../core/security/email_verification_service.dart';
+import '../../services/realtime_session_service.dart';
 import '../main_navigation_screen.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -71,6 +72,7 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => _isLoading = false);
 
     if (res.success) {
+      RealtimeSessionService.instance.startWatchingForCurrentUser();
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
         (route) => false,

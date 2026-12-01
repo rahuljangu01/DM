@@ -689,17 +689,48 @@ CREATE TABLE IF NOT EXISTS public.backups (
   updated_at TEXT
 );
 
--- 12. Storage Buckets (Public for instant 1-click photo viewing)
+-- 13. Storage Buckets (Public for instant 1-click photo & video viewing)
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('catalog_images', 'catalog_images', true),
        ('challan_slips', 'challan_slips', true)
 ON CONFLICT (id) DO NOTHING;
 
--- Public Storage Policies (Allows anyone with link to view image directly)
+-- Public Storage Policies (Allows anyone with link to view image/video directly)
 DROP POLICY IF EXISTS "Public Access" ON storage.objects;
 DROP POLICY IF EXISTS "Public Upload" ON storage.objects;
 DROP POLICY IF EXISTS "Public Update" ON storage.objects;
+DROP POLICY IF EXISTS "Public Delete" ON storage.objects;
 CREATE POLICY "Public Access" ON storage.objects FOR SELECT USING (true);
 CREATE POLICY "Public Upload" ON storage.objects FOR INSERT WITH CHECK (true);
 CREATE POLICY "Public Update" ON storage.objects FOR UPDATE USING (true);
+CREATE POLICY "Public Delete" ON storage.objects FOR DELETE USING (true);
+
+-- 14. Unlock Tables & Grant API Permissions so Publishable Key can Read/Write/Delete
+DO \$\$
+DECLARE
+  t text;
+BEGIN
+  FOR t IN
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I DISABLE ROW LEVEL SECURITY;', t);
+  END LOOP;
+END \$\$;
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated;
+
+-- 15. Enable Realtime WebSocket on `users` for Instant Force-Logout on Deletion
+ALTER TABLE public.users REPLICA IDENTITY FULL;
+DO \$\$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND tablename = 'users'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.users;
+  END IF;
+END \$\$;
 ''';
