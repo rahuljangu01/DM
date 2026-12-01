@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 import '../core/database/database_helper.dart';
@@ -59,8 +60,8 @@ class SupabaseService {
   static const String keyAutoSync = 'supabase_auto_sync';
   static const String keyLastSync = 'supabase_last_sync';
 
-  // Configured default Supabase credentials for DM Lace Surat
-  static const String defaultSupabaseUrl = 'https://dmlacesurat.supabase.co';
+  // Configured live Supabase project for DM Lace Surat
+  static const String defaultSupabaseUrl = 'https://rzgipazkqeszpvzezbzi.supabase.co';
   static const String defaultSupabaseAnonKey =
       'sb_publishable_qXw3RlwHFPsgridLimzESg_OmoO_zrS';
 
@@ -81,7 +82,7 @@ class SupabaseService {
     );
     if (res.isNotEmpty) {
       final val = (res.first['setting_value'] as String?)?.trim() ?? '';
-      if (val.isNotEmpty) return val;
+      if (val.isNotEmpty && !val.contains('dmlacesurat.supabase.co')) return val;
     }
     return defaultSupabaseUrl;
   }
@@ -95,7 +96,9 @@ class SupabaseService {
     );
     if (res.isNotEmpty) {
       final val = (res.first['setting_value'] as String?)?.trim() ?? '';
-      if (val.isNotEmpty) return val;
+      if (val.isNotEmpty && !val.contains('fake_dev_key') && !val.contains('public_anon_key')) {
+        return val;
+      }
     }
     return defaultSupabaseAnonKey;
   }
@@ -147,6 +150,15 @@ class SupabaseService {
     );
   }
 
+  Map<String, String> _buildHeaders(String anonKey, {bool upsert = false}) {
+    return {
+      'apikey': anonKey,
+      'Authorization': 'Bearer $anonKey',
+      'Content-Type': 'application/json',
+      if (upsert) 'Prefer': 'resolution=merge-duplicates',
+    };
+  }
+
   /// Retrieve the active user's unique sanitized identifier (e.g. merchant_dmlacesurat_com)
   Future<String> getActiveUserKey() async {
     final db = await _dbHelper.database;
@@ -181,9 +193,9 @@ class SupabaseService {
   Future<Map<String, dynamic>> getActiveUserProfile() async {
     final db = await _dbHelper.database;
     String email = '';
-    String name = 'Kana Ram';
+    String name = 'DM Lace Merchant';
     String shopName = 'DM LACE SURAT';
-    String phone = '9825012345';
+    String phone = '';
 
     final emailRow = await db.query(
       DatabaseTables.tableAppSettings,
@@ -238,8 +250,9 @@ class SupabaseService {
         return const SupabaseUploadResult(success: false, errorMessage: 'File not found');
       }
       final bytes = await file.readAsBytes();
-      final fileName = customName != null
-          ? '$customName.jpg'
+      final cleanName = customName?.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final fileName = cleanName != null
+          ? '$cleanName.jpg'
           : '${folder}_${DateTime.now().millisecondsSinceEpoch}.jpg';
       return await uploadBytes(bytes, folder: folder, filename: fileName);
     } catch (e) {
@@ -279,7 +292,7 @@ class SupabaseService {
             },
             body: bytes,
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 12));
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return SupabaseUploadResult(
@@ -288,13 +301,17 @@ class SupabaseService {
           storagePath: storagePath,
           sizeBytes: bytes.length,
         );
+      } else {
+        if (kDebugMode) {
+          print('Supabase Storage response ${response.statusCode}: ${response.body}');
+        }
       }
     } catch (e) {
       if (kDebugMode) print('Supabase Storage upload error: $e');
     }
 
     // Direct Cloud CDN Fallback: Upload to Cloudinary so clicking the link
-    // opens and displays the uploaded image directly in any browser with NO card required!
+    // opens and displays the uploaded image directly in any browser if bucket not created yet.
     try {
       final cRes = await CloudinaryService(dbHelper: _dbHelper).uploadBytes(
         bytes,
@@ -347,203 +364,309 @@ class SupabaseService {
     int syncedTxs = 0;
     int syncedCatalog = 0;
     int syncedWorkers = 0;
+    String? firstError;
 
     final nowStr = DateTime.now().toIso8601String();
-    final headers = {
-      'apikey': anonKey,
-      'Authorization': 'Bearer $anonKey',
-      'Content-Type': 'application/json',
-      'Prefer': 'resolution=merge-duplicates',
-    };
+    final headers = _buildHeaders(anonKey, upsert: true);
+
+    Future<bool> postTable(String table, List<Map<String, dynamic>> rows, {String? onConflict}) async {
+      if (rows.isEmpty) return true;
+      try {
+        final uri = onConflict != null
+            ? Uri.parse('$supabaseUrl/rest/v1/$table?on_conflict=$onConflict')
+            : Uri.parse('$supabaseUrl/rest/v1/$table');
+        final res = await client
+            .post(uri, headers: headers, body: jsonEncode(rows))
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          return true;
+        }
+        firstError ??= '$table (${res.statusCode}): ${res.body}';
+        if (kDebugMode) print('Supabase sync $table failed: ${res.statusCode} ${res.body}');
+        return false;
+      } catch (e) {
+        firstError ??= '$table error: $e';
+        return false;
+      }
+    }
 
     try {
       // 1. Sync User Profile
-      try {
-        await client.post(
-          Uri.parse('$supabaseUrl/rest/v1/users'),
-          headers: headers,
-          body: jsonEncode([userProfile]),
-        ).timeout(const Duration(seconds: 8));
-      } catch (_) {}
+      await postTable('users', [userProfile], onConflict: 'user_key');
 
       // 2. Sync Parties with user_id and active/deleted status
       final partiesPayload = parties.map((p) {
         final isArchived = (p['is_archived'] as int?) == 1;
-        final map = Map<String, dynamic>.from(p);
-        map['user_id'] = userKey;
-        map['is_deleted'] = isArchived;
-        map['status'] = isArchived ? '🔴 DELETED (हटाया गया)' : 'ACTIVE';
-        return map;
+        return {
+          'id': p['id'],
+          'user_id': userKey,
+          'name': p['name'],
+          'type': p['type'] ?? 'customer',
+          'phone': p['phone'],
+          'address': p['address'],
+          'opening_balance_paise': p['opening_balance_paise'] ?? 0,
+          'balance_type': p['balance_type'] ?? 'receivable',
+          'current_balance_paise': p['current_balance_paise'] ?? 0,
+          'image_path': p['image_path'],
+          'image_url': p['image_url'],
+          'notes': p['notes'],
+          'is_archived': p['is_archived'] ?? 0,
+          'is_deleted': isArchived,
+          'status': isArchived ? '🔴 DELETED (हटाया गया)' : 'ACTIVE',
+          'created_at': p['created_at'] ?? nowStr,
+          'updated_at': p['updated_at'] ?? nowStr,
+        };
       }).toList();
 
-      if (partiesPayload.isNotEmpty) {
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/parties'),
-            headers: headers,
-            body: jsonEncode(partiesPayload),
-          ).timeout(const Duration(seconds: 10));
-          syncedParties = partiesPayload.length;
-        } catch (_) {}
+      if (await postTable('parties', partiesPayload, onConflict: 'id,user_id')) {
+        syncedParties = partiesPayload.length;
       }
 
-      // 3. Sync Documents (Bills & Challans)
+      // 3. Sync Documents (Bills & Challans) & Upload Missing Slip Photos
       final docsPayload = <Map<String, dynamic>>[];
       for (final d in documents) {
-        final isCancelled = (d['status'] as String?) == 'cancelled';
+        final isCancelled = (d['is_cancelled'] as int?) == 1;
         final isChallan = d['doc_type'] == 'challan' ||
             (d['doc_number'] as String?)?.toUpperCase().startsWith('CH-') == true;
 
-        final map = Map<String, dynamic>.from(d);
-        map['user_id'] = userKey;
-        map['is_deleted'] = isCancelled;
-        map['status'] = isCancelled ? '🔴 CANCELLED / DELETED (रद्द/हटाया गया)' : (d['status'] ?? 'ACTIVE');
+        String? imageUrl = d['image_url'] as String?;
+        final imgPath = d['image_path'] as String?;
+        final docNum = (d['doc_number'] as String?) ?? 'DOC_${d['id']}';
 
-        if (map['image_url'] != null && map['image_url'].toString().isNotEmpty) {
-          syncedSlipImages++;
+        if ((imageUrl == null || imageUrl.isEmpty || imageUrl.contains('firebasestorage')) &&
+            imgPath != null &&
+            imgPath.isNotEmpty) {
+          try {
+            if (imgPath.startsWith('assets/')) {
+              final byteData = await rootBundle.load(imgPath);
+              final res = await uploadBytes(
+                byteData.buffer.asUint8List(),
+                folder: 'challan_slips',
+                filename: '${docNum.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}.jpg',
+              );
+              if (res.success && res.url != null) {
+                imageUrl = res.url;
+                await db.update(DatabaseTables.tableDocuments, {'image_url': imageUrl},
+                    where: 'id = ?', whereArgs: [d['id']]);
+              }
+            } else if (File(imgPath).existsSync()) {
+              final res = await uploadImageFile(
+                File(imgPath),
+                folder: 'challan_slips',
+                customName: docNum.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_'),
+              );
+              if (res.success && res.url != null) {
+                imageUrl = res.url;
+                await db.update(DatabaseTables.tableDocuments, {'image_url': imageUrl},
+                    where: 'id = ?', whereArgs: [d['id']]);
+              }
+            }
+          } catch (_) {}
         }
+
+        if (imageUrl != null && imageUrl.isNotEmpty) syncedSlipImages++;
         if (isChallan) {
           syncedChallans++;
         } else {
           syncedBills++;
         }
-        docsPayload.add(map);
+
+        docsPayload.add({
+          'id': d['id'],
+          'user_id': userKey,
+          'doc_number': d['doc_number'],
+          'doc_type': d['doc_type'],
+          'trade_type': d['trade_type'] ?? 'sale',
+          'party_id': d['party_id'],
+          'doc_date': d['doc_date'],
+          'due_date': d['due_date'],
+          'subtotal_paise': d['subtotal_paise'] ?? 0,
+          'discount_paise': d['discount_paise'] ?? 0,
+          'tax_paise': d['tax_paise'] ?? 0,
+          'grand_total_paise': d['grand_total_paise'] ?? 0,
+          'paid_amount_paise': d['paid_amount_paise'] ?? 0,
+          'remaining_balance_paise': d['remaining_balance_paise'] ?? 0,
+          'payment_status': d['payment_status'] ?? 'unpaid',
+          'is_converted_from_challan': d['is_converted_from_challan'] ?? 0,
+          'original_challan_id': d['original_challan_id'],
+          'is_cancelled': d['is_cancelled'] ?? 0,
+          'image_path': d['image_path'],
+          'image_url': imageUrl,
+          'notes': d['notes'],
+          'is_deleted': isCancelled,
+          'status': isCancelled ? '🔴 CANCELLED / DELETED (रद्द/हटाया गया)' : 'ACTIVE',
+          'created_at': d['created_at'] ?? nowStr,
+        });
       }
 
-      if (docsPayload.isNotEmpty) {
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/documents'),
-            headers: headers,
-            body: jsonEncode(docsPayload),
-          ).timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }
+      await postTable('documents', docsPayload, onConflict: 'id,user_id');
 
-      // 4. Sync Catalog Items with user_id and direct image URLs
-      final catalogPayload = catalog.map((c) {
+      // 4. Sync Catalog Items & Upload Missing Design Photos
+      final catalogPayload = <Map<String, dynamic>>[];
+      for (final c in catalog) {
         final isInactive = (c['is_active'] as int?) == 0;
-        final map = Map<String, dynamic>.from(c);
-        map['user_id'] = userKey;
-        map['is_deleted'] = isInactive;
-        map['status'] = isInactive ? '🔴 DELETED / ARCHIVED (हटाया गया)' : 'ACTIVE';
-        return map;
-      }).toList();
+        String? imageUrl = c['image_url'] as String?;
+        final imgPath = c['image_path'] as String?;
+        final code = (c['design_code'] as String?) ?? 'DM_${c['id']}';
 
-      if (catalogPayload.isNotEmpty) {
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/catalog_items'),
-            headers: headers,
-            body: jsonEncode(catalogPayload),
-          ).timeout(const Duration(seconds: 10));
-          syncedCatalog = catalogPayload.length;
-        } catch (_) {}
+        if ((imageUrl == null || imageUrl.isEmpty || imageUrl.contains('firebasestorage')) &&
+            imgPath != null &&
+            imgPath.isNotEmpty) {
+          try {
+            if (File(imgPath).existsSync()) {
+              final res = await uploadImageFile(
+                File(imgPath),
+                folder: 'catalog',
+                customName: 'design_${code.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}',
+              );
+              if (res.success && res.url != null) {
+                imageUrl = res.url;
+                await db.update(DatabaseTables.tableInventoryItems, {'image_url': imageUrl},
+                    where: 'id = ?', whereArgs: [c['id']]);
+              }
+            }
+          } catch (_) {}
+        }
+
+        catalogPayload.add({
+          'id': c['id'],
+          'user_id': userKey,
+          'design_code': c['design_code'],
+          'item_name': c['item_name'],
+          'unit': c['unit'] ?? 'meter',
+          'opening_quantity': c['opening_quantity'] ?? 0,
+          'purchase_quantity': c['purchase_quantity'] ?? 0,
+          'sales_quantity': c['sales_quantity'] ?? 0,
+          'current_stock': c['current_stock'] ?? 0,
+          'purchase_rate_paise': c['purchase_rate_paise'] ?? 0,
+          'selling_rate_paise': c['selling_rate_paise'] ?? 0,
+          'low_stock_warning_qty': c['low_stock_warning_qty'] ?? 50,
+          'is_active': c['is_active'] ?? 1,
+          'category': c['category'],
+          'width': c['width'],
+          'colors': c['colors'],
+          'image_path': c['image_path'],
+          'image_url': imageUrl,
+          'description': c['description'],
+          'is_deleted': isInactive,
+          'status': isInactive ? '🔴 DELETED / ARCHIVED (हटाया गया)' : 'ACTIVE',
+          'created_at': c['created_at'] ?? nowStr,
+        });
+      }
+
+      if (await postTable('catalog_items', catalogPayload, onConflict: 'id,user_id')) {
+        syncedCatalog = catalogPayload.length;
       }
 
       // 5. Sync Workers (Karigars)
       final workersPayload = workers.map((w) {
         final isInactive = (w['is_active'] as int?) == 0;
-        final map = Map<String, dynamic>.from(w);
-        map['user_id'] = userKey;
-        map['is_deleted'] = isInactive;
-        map['status'] = isInactive ? '🔴 INACTIVE / DELETED (हटाया गया)' : 'ACTIVE';
-        return map;
+        return {
+          'id': w['id'],
+          'user_id': userKey,
+          'name': w['name'],
+          'phone': w['phone'],
+          'machine_number': w['machine_number'],
+          'wage_type': w['wage_type'] ?? 'monthly_salary',
+          'rate_paise': w['rate_paise'] ?? 0,
+          'opening_balance_paise': w['opening_balance_paise'] ?? 0,
+          'balance_type': w['balance_type'] ?? 'payable',
+          'current_balance_paise': w['current_balance_paise'] ?? 0,
+          'notes': w['notes'],
+          'is_active': w['is_active'] ?? 1,
+          'is_deleted': isInactive,
+          'status': isInactive ? '🔴 INACTIVE / DELETED (हटाया गया)' : 'ACTIVE',
+          'created_at': w['created_at'] ?? nowStr,
+          'updated_at': w['updated_at'] ?? nowStr,
+        };
       }).toList();
 
-      if (workersPayload.isNotEmpty) {
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/workers'),
-            headers: headers,
-            body: jsonEncode(workersPayload),
-          ).timeout(const Duration(seconds: 10));
-          syncedWorkers = workersPayload.length;
-        } catch (_) {}
+      if (await postTable('workers', workersPayload, onConflict: 'id,user_id')) {
+        syncedWorkers = workersPayload.length;
       }
 
-      // 6. Sync Worker Attendance (Hours & Katai)
-      if (attendance.isNotEmpty) {
-        final attPayload = attendance.map((a) {
-          final map = Map<String, dynamic>.from(a);
-          map['user_id'] = userKey;
-          return map;
-        }).toList();
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/worker_attendance'),
-            headers: headers,
-            body: jsonEncode(attPayload),
-          ).timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }
+      // 6. Sync Worker Attendance (Hours & Leave)
+      final attPayload = attendance.map((a) => {
+        'id': a['id'],
+        'user_id': userKey,
+        'worker_id': a['worker_id'],
+        'date': a['date'],
+        'status': a['status'] ?? 'present',
+        'worked_hours': a['worked_hours'] ?? 12.0,
+        'leave_hours': a['leave_hours'] ?? 0.0,
+        'overtime_hours': a['overtime_hours'] ?? 0.0,
+        'notes': a['notes'],
+        'created_at': a['created_at'] ?? nowStr,
+      }).toList();
+      await postTable('worker_attendance', attPayload, onConflict: 'id,user_id');
 
-      // 7. Sync Worker Payments (Advances & Salary)
-      if (workerPayments.isNotEmpty) {
-        final payPayload = workerPayments.map((p) {
-          final map = Map<String, dynamic>.from(p);
-          map['user_id'] = userKey;
-          return map;
-        }).toList();
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/worker_payments'),
-            headers: headers,
-            body: jsonEncode(payPayload),
-          ).timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }
+      // 7. Sync Worker Payments (Advances & Monthly Salary)
+      final payPayload = workerPayments.map((p) => {
+        'id': p['id'],
+        'user_id': userKey,
+        'worker_id': p['worker_id'],
+        'date': p['date'],
+        'payment_type': p['payment_type'] ?? 'advance',
+        'amount_paise': p['amount_paise'] ?? 0,
+        'payment_method': p['payment_method'] ?? 'cash',
+        'reference_no': p['reference_no'],
+        'notes': p['notes'],
+        'created_at': p['created_at'] ?? nowStr,
+      }).toList();
+      await postTable('worker_payments', payPayload, onConflict: 'id,user_id');
 
       // 8. Sync Machine Katai Entries
-      if (kataiEntries.isNotEmpty) {
-        final kataiPayload = kataiEntries.map((k) {
-          final map = Map<String, dynamic>.from(k);
-          map['user_id'] = userKey;
-          return map;
-        }).toList();
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/machine_katai'),
-            headers: headers,
-            body: jsonEncode(kataiPayload),
-          ).timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }
+      final kataiPayload = kataiEntries.map((k) => {
+        'id': k['id'],
+        'user_id': userKey,
+        'date': k['date'],
+        'machine_number': k['machine_number'],
+        'worker_id': k['worker_id'],
+        'design_code': k['design_code'],
+        'shift': k['shift'] ?? 'day',
+        'quantity': k['quantity'] ?? 0.0,
+        'unit': k['unit'] ?? 'meter',
+        'rate_paise': k['rate_paise'] ?? 0,
+        'total_amount_paise': k['total_amount_paise'] ?? 0,
+        'notes': k['notes'],
+        'created_at': k['created_at'] ?? nowStr,
+      }).toList();
+      await postTable('machine_katai', kataiPayload, onConflict: 'id,user_id');
 
       // 9. Sync Transactions
-      if (transactions.isNotEmpty) {
-        final txPayload = transactions.map((t) {
-          final map = Map<String, dynamic>.from(t);
-          map['user_id'] = userKey;
-          return map;
-        }).toList();
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/transactions'),
-            headers: headers,
-            body: jsonEncode(txPayload),
-          ).timeout(const Duration(seconds: 10));
-          syncedTxs = transactions.length;
-        } catch (_) {}
+      final txPayload = transactions.map((t) => {
+        'id': t['id'],
+        'user_id': userKey,
+        'transaction_date': t['transaction_date'],
+        'party_id': t['party_id'],
+        'transaction_type': t['transaction_type'],
+        'amount_paise': t['amount_paise'] ?? 0,
+        'payment_method': t['payment_method'] ?? 'cash',
+        'reference_number': t['reference_number'],
+        'related_doc_id': t['related_doc_id'],
+        'expense_category': t['expense_category'],
+        'notes': t['notes'],
+        'is_deleted': false,
+        'created_at': t['created_at'] ?? nowStr,
+      }).toList();
+      if (await postTable('transactions', txPayload, onConflict: 'id,user_id')) {
+        syncedTxs = txPayload.length;
       }
 
       // 10. Sync Deleted Records (Recycle Bin with clear indicator)
-      if (deletedRecords.isNotEmpty) {
-        final delPayload = deletedRecords.map((dr) {
-          final map = Map<String, dynamic>.from(dr);
-          map['user_id'] = userKey;
-          map['status'] = '🔴 DELETED FROM FRONTEND (हटाया गया)';
-          map['is_deleted'] = true;
-          return map;
-        }).toList();
-        try {
-          await client.post(
-            Uri.parse('$supabaseUrl/rest/v1/deleted_records'),
-            headers: headers,
-            body: jsonEncode(delPayload),
-          ).timeout(const Duration(seconds: 10));
-        } catch (_) {}
-      }
+      final delPayload = deletedRecords.map((dr) => {
+        'user_id': userKey,
+        'entity_type': dr['entity_type'],
+        'entity_id': dr['entity_id'],
+        'title': dr['title'],
+        'subtitle': dr['subtitle'],
+        'details_json': dr['details_json'],
+        'status': '🔴 DELETED FROM FRONTEND (हटाया गया)',
+        'is_deleted': true,
+        'is_restored': dr['is_restored'] ?? 0,
+        'deleted_at': dr['deleted_at'] ?? nowStr,
+      }).toList();
+      await postTable('deleted_records', delPayload, onConflict: 'user_id,entity_type,entity_id');
 
       // Cloud backup snapshot
       try {
@@ -559,9 +682,12 @@ class SupabaseService {
         [keyLastSync, nowStr, nowStr],
       );
 
+      final isSuccess = firstError == null;
       return SupabaseSyncResult(
         success: true,
-        message: 'Supabase क्लाउड डेटाबेस व सभी फ़ोटो 100% सुरक्षित सिंक हो गए!',
+        message: isSuccess
+            ? '✅ Supabase क्लाउड डेटाबेस व सभी फ़ोटो 100% सुरक्षित सिंक हो गए!'
+            : '⚠️ लोकल सुरक्षित है, कुछ क्लाउड टेबल सिंक अधूरा रहा ($firstError)',
         billsSynced: syncedBills,
         challansSynced: syncedChallans,
         slipImagesSynced: syncedSlipImages,
@@ -596,36 +722,31 @@ class SupabaseService {
       final userKey = await getActiveUserKey();
       final now = DateTime.now().toIso8601String();
       final actualDetails = detailsJson ?? (data != null ? jsonEncode(data) : '{}');
-
-      final headers = {
-        'apikey': anonKey,
-        'Authorization': 'Bearer $anonKey',
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates',
-      };
+      final headers = _buildHeaders(anonKey, upsert: true);
 
       // 1. Insert into deleted_records table
-      await client.post(
-        Uri.parse('$supabaseUrl/rest/v1/deleted_records'),
-        headers: headers,
-        body: jsonEncode([
-          {
-            'user_id': userKey,
-            'entity_type': entityType,
-            'entity_id': entityId,
-            'title': title,
-            'subtitle': subtitle,
-            'details_json': actualDetails,
-            'status': '🔴 DELETED FROM FRONTEND (हटाया गया)',
-            'is_deleted': true,
-            'deleted_at': now,
-          }
-        ]),
-      ).timeout(const Duration(seconds: 6));
+      await client
+          .post(
+            Uri.parse('$supabaseUrl/rest/v1/deleted_records?on_conflict=user_id,entity_type,entity_id'),
+            headers: headers,
+            body: jsonEncode([
+              {
+                'user_id': userKey,
+                'entity_type': entityType,
+                'entity_id': entityId,
+                'title': title,
+                'subtitle': subtitle,
+                'details_json': actualDetails,
+                'status': '🔴 DELETED FROM FRONTEND (हटाया गया)',
+                'is_deleted': true,
+                'deleted_at': now,
+              }
+            ]),
+          )
+          .timeout(const Duration(seconds: 6));
 
       // 2. Mark item as DELETED in active table
       String? targetTable;
-      String idCol = 'id';
       if (entityType == 'party') targetTable = 'parties';
       if (entityType == 'bill' || entityType == 'challan') targetTable = 'documents';
       if (entityType == 'catalog') targetTable = 'catalog_items';
@@ -633,15 +754,17 @@ class SupabaseService {
       if (entityType == 'transaction') targetTable = 'transactions';
 
       if (targetTable != null) {
-        await client.patch(
-          Uri.parse('$supabaseUrl/rest/v1/$targetTable?$idCol=eq.$entityId&user_id=eq.$userKey'),
-          headers: headers,
-          body: jsonEncode({
-            'status': '🔴 DELETED (हटाया गया)',
-            'is_deleted': true,
-            'deleted_at': now,
-          }),
-        ).timeout(const Duration(seconds: 6));
+        final patchBody = <String, dynamic>{'is_deleted': true};
+        if (targetTable != 'transactions') {
+          patchBody['status'] = '🔴 DELETED (हटाया गया)';
+        }
+        await client
+            .patch(
+              Uri.parse('$supabaseUrl/rest/v1/$targetTable?id=eq.$entityId&user_id=eq.$userKey'),
+              headers: _buildHeaders(anonKey),
+              body: jsonEncode(patchBody),
+            )
+            .timeout(const Duration(seconds: 6));
       }
 
       return true;
@@ -650,7 +773,7 @@ class SupabaseService {
     }
   }
 
-  /// Real-time single record push
+  /// Real-time single record push with smart collection -> Postgres table mapping
   Future<bool> pushSingleRecord({
     required String collection,
     required String id,
@@ -662,21 +785,28 @@ class SupabaseService {
       final anonKey = await getAnonKey();
       final userKey = await getActiveUserKey();
 
-      final headers = {
-        'apikey': anonKey,
-        'Authorization': 'Bearer $anonKey',
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates',
-      };
+      String table = collection;
+      String conflict = 'id,user_id';
+      if (collection == 'bills' || collection == 'challans') {
+        table = 'documents';
+      } else if (collection == 'catalog') {
+        table = 'catalog_items';
+      }
 
       final payload = Map<String, dynamic>.from(data);
       payload['user_id'] = userKey;
+      // Strip transient fields not present in strict Postgres tables
+      payload.remove('image_base64');
+      payload.remove('items_json');
+      payload.remove('party_name');
 
-      await client.post(
-        Uri.parse('$supabaseUrl/rest/v1/$collection'),
-        headers: headers,
-        body: jsonEncode([payload]),
-      ).timeout(const Duration(seconds: 6));
+      await client
+          .post(
+            Uri.parse('$supabaseUrl/rest/v1/$table?on_conflict=$conflict'),
+            headers: _buildHeaders(anonKey, upsert: true),
+            body: jsonEncode([payload]),
+          )
+          .timeout(const Duration(seconds: 6));
 
       return true;
     } catch (_) {
@@ -696,13 +826,12 @@ class SupabaseService {
       final supabaseUrl = await getSupabaseUrl();
       final anonKey = await getAnonKey();
       final userKey = await getActiveUserKey();
-      final res = await client.get(
-        Uri.parse('$supabaseUrl/rest/v1/documents?id=eq.$id&user_id=eq.$userKey&select=*'),
-        headers: {
-          'apikey': anonKey,
-          'Authorization': 'Bearer $anonKey',
-        },
-      ).timeout(const Duration(seconds: 5));
+      final res = await client
+          .get(
+            Uri.parse('$supabaseUrl/rest/v1/documents?id=eq.$id&user_id=eq.$userKey&select=*'),
+            headers: _buildHeaders(anonKey),
+          )
+          .timeout(const Duration(seconds: 5));
       if (res.statusCode == 200 && res.body != '[]') {
         final list = jsonDecode(res.body) as List;
         if (list.isNotEmpty && list.first is Map) {
@@ -732,12 +861,7 @@ class SupabaseService {
     final anonKey = await getAnonKey();
     final userKey = await getActiveUserKey();
     final db = await _dbHelper.database;
-
-    final headers = {
-      'apikey': anonKey,
-      'Authorization': 'Bearer $anonKey',
-      'Content-Type': 'application/json',
-    };
+    final headers = _buildHeaders(anonKey);
 
     try {
       int restoredBills = 0;
@@ -745,10 +869,12 @@ class SupabaseService {
       int restoredCatalog = 0;
 
       // 1. Pull Parties for this user
-      final partiesRes = await client.get(
-        Uri.parse('$supabaseUrl/rest/v1/parties?user_id=eq.$userKey&is_deleted=eq.false'),
-        headers: headers,
-      ).timeout(const Duration(seconds: 10));
+      final partiesRes = await client
+          .get(
+            Uri.parse('$supabaseUrl/rest/v1/parties?user_id=eq.$userKey&is_deleted=eq.false'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (partiesRes.statusCode == 200 && partiesRes.body != '[]') {
         final list = jsonDecode(partiesRes.body) as List;
@@ -767,10 +893,12 @@ class SupabaseService {
       }
 
       // 2. Pull Documents (Bills & Challans)
-      final docsRes = await client.get(
-        Uri.parse('$supabaseUrl/rest/v1/documents?user_id=eq.$userKey&is_deleted=eq.false'),
-        headers: headers,
-      ).timeout(const Duration(seconds: 10));
+      final docsRes = await client
+          .get(
+            Uri.parse('$supabaseUrl/rest/v1/documents?user_id=eq.$userKey&is_deleted=eq.false'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (docsRes.statusCode == 200 && docsRes.body != '[]') {
         final list = jsonDecode(docsRes.body) as List;
@@ -789,10 +917,12 @@ class SupabaseService {
       }
 
       // 3. Pull Catalog
-      final catRes = await client.get(
-        Uri.parse('$supabaseUrl/rest/v1/catalog_items?user_id=eq.$userKey&is_deleted=eq.false'),
-        headers: headers,
-      ).timeout(const Duration(seconds: 10));
+      final catRes = await client
+          .get(
+            Uri.parse('$supabaseUrl/rest/v1/catalog_items?user_id=eq.$userKey&is_deleted=eq.false'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (catRes.statusCode == 200 && catRes.body != '[]') {
         final list = jsonDecode(catRes.body) as List;

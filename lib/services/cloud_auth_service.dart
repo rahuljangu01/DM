@@ -8,7 +8,7 @@ class CloudAuthService {
   static const String uploadPreset = 'dm_slips';
   static const String _uploadUrl = 'https://api.cloudinary.com/v1_1/$cloudName/raw/upload';
   static const String _downloadBaseUrl = 'https://res.cloudinary.com/$cloudName/raw/upload';
-  static const String defaultSupabaseUrl = 'https://dmlacesurat.supabase.co';
+  static const String defaultSupabaseUrl = 'https://rzgipazkqeszpvzezbzi.supabase.co';
   static const String defaultSupabaseAnonKey =
       'sb_publishable_qXw3RlwHFPsgridLimzESg_OmoO_zrS';
 

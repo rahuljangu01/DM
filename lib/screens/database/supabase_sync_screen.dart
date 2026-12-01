@@ -420,17 +420,20 @@ const String _supabaseSqlSchema = '''
 -- DM LACE SURAT - SUPABASE COMPLETE DATABASE & STORAGE SCHEMA
 -- ==========================================================
 
--- 1. Users Table (Multi-tenant profile)
+-- 1. Users Table (Multi-tenant profile & auth)
 CREATE TABLE IF NOT EXISTS public.users (
-  id BIGSERIAL PRIMARY KEY,
+  id BIGINT,
   user_key TEXT UNIQUE NOT NULL,
   name TEXT,
   email TEXT,
+  password_hash TEXT,
   phone TEXT,
   shop_name TEXT,
   role TEXT DEFAULT 'merchant_owner',
+  last_login_at TIMESTAMPTZ,
   last_active_at TIMESTAMPTZ DEFAULT NOW(),
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (user_key)
 );
 
 -- 2. Parties Table
@@ -438,14 +441,20 @@ CREATE TABLE IF NOT EXISTS public.parties (
   id BIGINT,
   user_id TEXT NOT NULL,
   name TEXT NOT NULL,
+  type TEXT DEFAULT 'customer',
   phone TEXT,
   address TEXT,
-  gst_number TEXT,
-  balance_paise BIGINT DEFAULT 0,
+  opening_balance_paise BIGINT DEFAULT 0,
   balance_type TEXT DEFAULT 'receivable',
+  current_balance_paise BIGINT DEFAULT 0,
+  image_path TEXT,
+  image_url TEXT,
+  notes TEXT,
+  is_archived INTEGER DEFAULT 0,
   is_deleted BOOLEAN DEFAULT FALSE,
   status TEXT DEFAULT 'ACTIVE',
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TEXT,
+  updated_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
@@ -458,29 +467,51 @@ CREATE TABLE IF NOT EXISTS public.documents (
   trade_type TEXT DEFAULT 'sale',
   party_id BIGINT,
   doc_date TEXT,
-  total_amount_paise BIGINT DEFAULT 0,
+  due_date TEXT,
+  subtotal_paise BIGINT DEFAULT 0,
+  discount_paise BIGINT DEFAULT 0,
+  tax_paise BIGINT DEFAULT 0,
+  grand_total_paise BIGINT DEFAULT 0,
+  paid_amount_paise BIGINT DEFAULT 0,
+  remaining_balance_paise BIGINT DEFAULT 0,
   payment_status TEXT DEFAULT 'unpaid',
-  image_url TEXT,
+  is_converted_from_challan INTEGER DEFAULT 0,
+  original_challan_id BIGINT,
+  is_cancelled INTEGER DEFAULT 0,
   image_path TEXT,
+  image_url TEXT,
+  notes TEXT,
   is_deleted BOOLEAN DEFAULT FALSE,
   status TEXT DEFAULT 'ACTIVE',
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
--- 4. Catalog Items (Lace Designs) Table
+-- 4. Catalog Items (Lace Designs with direct image URLs) Table
 CREATE TABLE IF NOT EXISTS public.catalog_items (
   id BIGINT,
   user_id TEXT NOT NULL,
   design_code TEXT NOT NULL,
   item_name TEXT,
+  unit TEXT DEFAULT 'meter',
+  opening_quantity DOUBLE PRECISION DEFAULT 0,
+  purchase_quantity DOUBLE PRECISION DEFAULT 0,
+  sales_quantity DOUBLE PRECISION DEFAULT 0,
+  current_stock DOUBLE PRECISION DEFAULT 0,
+  purchase_rate_paise BIGINT DEFAULT 0,
+  selling_rate_paise BIGINT DEFAULT 0,
+  low_stock_warning_qty DOUBLE PRECISION DEFAULT 50,
+  is_active INTEGER DEFAULT 1,
   category TEXT,
-  rate_paise BIGINT DEFAULT 0,
-  image_url TEXT,
+  width TEXT,
+  colors TEXT,
   image_path TEXT,
+  image_url TEXT,
+  description TEXT,
   is_deleted BOOLEAN DEFAULT FALSE,
   status TEXT DEFAULT 'ACTIVE',
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TEXT,
+  updated_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
@@ -490,11 +521,18 @@ CREATE TABLE IF NOT EXISTS public.workers (
   user_id TEXT NOT NULL,
   name TEXT NOT NULL,
   phone TEXT,
-  monthly_salary_paise BIGINT DEFAULT 0,
   machine_number TEXT,
+  wage_type TEXT DEFAULT 'monthly_salary',
+  rate_paise BIGINT DEFAULT 0,
+  opening_balance_paise BIGINT DEFAULT 0,
+  balance_type TEXT DEFAULT 'payable',
+  current_balance_paise BIGINT DEFAULT 0,
+  notes TEXT,
+  is_active INTEGER DEFAULT 1,
   is_deleted BOOLEAN DEFAULT FALSE,
   status TEXT DEFAULT 'ACTIVE',
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TEXT,
+  updated_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
@@ -504,23 +542,27 @@ CREATE TABLE IF NOT EXISTS public.worker_attendance (
   user_id TEXT NOT NULL,
   worker_id BIGINT,
   date TEXT,
-  status TEXT, -- P, A, H
-  hours_worked DOUBLE PRECISION DEFAULT 12.0,
-  katai_meters DOUBLE PRECISION DEFAULT 0.0,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  status TEXT DEFAULT 'present',
+  worked_hours DOUBLE PRECISION DEFAULT 12.0,
+  leave_hours DOUBLE PRECISION DEFAULT 0.0,
+  overtime_hours DOUBLE PRECISION DEFAULT 0.0,
+  notes TEXT,
+  created_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
--- 7. Worker Payments Table
+-- 7. Worker Payments Table (Advances & Salary)
 CREATE TABLE IF NOT EXISTS public.worker_payments (
   id BIGINT,
   user_id TEXT NOT NULL,
   worker_id BIGINT,
+  date TEXT,
+  payment_type TEXT DEFAULT 'advance',
   amount_paise BIGINT DEFAULT 0,
-  payment_date TEXT,
-  payment_type TEXT,
+  payment_method TEXT DEFAULT 'cash',
+  reference_no TEXT,
   notes TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
@@ -528,11 +570,17 @@ CREATE TABLE IF NOT EXISTS public.worker_payments (
 CREATE TABLE IF NOT EXISTS public.machine_katai (
   id BIGINT,
   user_id TEXT NOT NULL,
-  worker_id BIGINT,
-  machine_number TEXT,
   date TEXT,
-  meters DOUBLE PRECISION DEFAULT 0.0,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  machine_number TEXT,
+  worker_id BIGINT,
+  design_code TEXT,
+  shift TEXT DEFAULT 'day',
+  quantity DOUBLE PRECISION DEFAULT 0.0,
+  unit TEXT DEFAULT 'meter',
+  rate_paise BIGINT DEFAULT 0,
+  total_amount_paise BIGINT DEFAULT 0,
+  notes TEXT,
+  created_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
@@ -540,37 +588,53 @@ CREATE TABLE IF NOT EXISTS public.machine_katai (
 CREATE TABLE IF NOT EXISTS public.transactions (
   id BIGINT,
   user_id TEXT NOT NULL,
+  transaction_date TEXT,
   party_id BIGINT,
+  transaction_type TEXT,
   amount_paise BIGINT DEFAULT 0,
-  payment_mode TEXT,
-  tx_date TEXT,
-  narration TEXT,
+  payment_method TEXT DEFAULT 'cash',
+  reference_number TEXT,
+  related_doc_id BIGINT,
+  expense_category TEXT,
+  notes TEXT,
   is_deleted BOOLEAN DEFAULT FALSE,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TEXT,
   PRIMARY KEY (id, user_id)
 );
 
--- 10. Deleted Records (Recycle Bin with full details)
+-- 10. Deleted Records (Recycle Bin with full details & 🔴 indicator)
 CREATE TABLE IF NOT EXISTS public.deleted_records (
   id BIGSERIAL PRIMARY KEY,
   user_id TEXT NOT NULL,
   entity_type TEXT NOT NULL,
-  entity_id BIGINT,
+  entity_id BIGINT NOT NULL,
   title TEXT,
   subtitle TEXT,
   details_json TEXT,
   status TEXT DEFAULT '🔴 DELETED FROM FRONTEND (हटाया गया)',
   is_deleted BOOLEAN DEFAULT TRUE,
-  deleted_at TIMESTAMPTZ DEFAULT NOW()
+  is_restored INTEGER DEFAULT 0,
+  deleted_at TEXT,
+  UNIQUE (user_id, entity_type, entity_id)
 );
 
--- 11. Storage Buckets (Public for instant image viewing)
-INSERT INTO storage.buckets (id, name, public) 
-VALUES ('catalog_images', 'catalog_images', true), 
+-- 11. Full Shop JSON Backups Table
+CREATE TABLE IF NOT EXISTS public.backups (
+  user_key TEXT PRIMARY KEY,
+  backup_json TEXT,
+  updated_at TEXT
+);
+
+-- 12. Storage Buckets (Public for instant 1-click photo viewing)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('catalog_images', 'catalog_images', true),
        ('challan_slips', 'challan_slips', true)
 ON CONFLICT (id) DO NOTHING;
 
--- Public Storage Read Policy (Allows anyone with the URL to view image directly)
+-- Public Storage Policies (Allows anyone with link to view image directly)
+DROP POLICY IF EXISTS "Public Access" ON storage.objects;
+DROP POLICY IF EXISTS "Public Upload" ON storage.objects;
+DROP POLICY IF EXISTS "Public Update" ON storage.objects;
 CREATE POLICY "Public Access" ON storage.objects FOR SELECT USING (true);
 CREATE POLICY "Public Upload" ON storage.objects FOR INSERT WITH CHECK (true);
 CREATE POLICY "Public Update" ON storage.objects FOR UPDATE USING (true);
