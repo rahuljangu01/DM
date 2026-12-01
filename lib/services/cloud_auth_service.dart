@@ -10,7 +10,7 @@ class CloudAuthService {
   static const String _downloadBaseUrl = 'https://res.cloudinary.com/$cloudName/raw/upload';
   static const String defaultSupabaseUrl = 'https://dmlacesurat.supabase.co';
   static const String defaultSupabaseAnonKey =
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.supabase_dmlacesurat_public_anon_key';
+      'sb_publishable_qXw3RlwHFPsgridLimzESg_OmoO_zrS';
 
   @visibleForTesting
   static http.Client? testClient;

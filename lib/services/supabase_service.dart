@@ -62,7 +62,7 @@ class SupabaseService {
   // Configured default Supabase credentials for DM Lace Surat
   static const String defaultSupabaseUrl = 'https://dmlacesurat.supabase.co';
   static const String defaultSupabaseAnonKey =
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.supabase_dmlacesurat_public_anon_key';
+      'sb_publishable_qXw3RlwHFPsgridLimzESg_OmoO_zrS';
 
   final DatabaseHelper _dbHelper;
 
