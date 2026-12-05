@@ -220,5 +220,72 @@ void main() {
       final db = await DatabaseHelper.instance.database;
       expect(await db.query('app_users', where: 'email = ?', whereArgs: ['rls@dmlace.com']), isEmpty);
     });
+
+    test('pullFromCloud updates existing worker in place without cascade-deleting local attendance', () async {
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      final db = await DatabaseHelper.instance.database;
+
+      final workerId = await db.insert('workers', {
+        'id': 1,
+        'name': 'Raj',
+        'wage_type': 'katai_piece',
+        'rate_paise': 200,
+        'opening_balance_paise': 0,
+        'balance_type': 'payable',
+        'current_balance_paise': 0,
+        'is_active': 1,
+        'created_at': '2026-12-01T10:00:00.000',
+        'updated_at': '2026-12-01T10:00:00.000',
+      });
+
+      await db.insert('worker_attendance', {
+        'worker_id': workerId,
+        'date': '2026-12-03',
+        'status': 'present',
+        'worked_hours': 12.0,
+        'leave_hours': 0.0,
+        'overtime_hours': 0.0,
+        'created_at': '2026-12-03T09:00:00.000',
+      });
+
+      SupabaseService.testClient = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path.endsWith('/workers')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'user_id': 'test_user',
+                'name': 'Raj',
+                'wage_type': 'katai_piece',
+                'rate_paise': 200,
+                'opening_balance_paise': 0,
+                'balance_type': 'payable',
+                'current_balance_paise': 0,
+                'is_active': 1,
+                'is_deleted': false,
+                'created_at': '2026-12-01T10:00:00.000',
+                'updated_at': '2026-12-01T10:00:00.000',
+              }
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+      addTearDown(() => SupabaseService.testClient = null);
+
+      final syncRes = await SupabaseService().pullFromCloud();
+      expect(syncRes.success, isTrue);
+
+      // Attendance marked on 2026-12-03 MUST survive pullFromCloud() update of workers
+      final attRows = await db.query(
+        'worker_attendance',
+        where: 'worker_id = ? AND date = ?',
+        whereArgs: [workerId, '2026-12-03'],
+      );
+      expect(attRows.length, 1);
+      expect(attRows.first['status'], 'present');
+    });
   });
 }

@@ -361,7 +361,7 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
         tradeType: _tradeType,
         partyId: partyToUse.id!,
         partyName: partyToUse.name,
-        docDate: DateFormatter.toIso(_docDate),
+        docDate: DateFormatter.toIso(_docDate).substring(0, 10),
         subtotalPaise: totalPaise,
         grandTotalPaise: totalPaise,
         paidAmountPaise: 0,

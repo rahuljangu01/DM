@@ -240,5 +240,27 @@ void main() {
       expect(report['netPayablePaise'], 70000); // ₹ 900 - ₹ 200 = ₹ 700
       expect((report['dayLogs'] as List).length, 3);
     });
+
+    test('Attendance on 2026-12-03 persists across 2026-12-04 & daily/katai_piece zero-katai wage calculation', () async {
+      final wId = await repo.insertWorker(Worker(
+        name: 'Raj',
+        machineNumber: 'Machine 1',
+        wageType: 'katai_piece',
+        ratePaise: 300,
+      ));
+
+      await repo.markAttendance(workerId: wId, date: '2026-12-03', status: 'present');
+      await repo.markAttendance(workerId: wId, date: '2026-12-04', status: 'half_day', workedHours: 6.0, leaveHours: 6.0);
+
+      // Re-reading 2026-12-03 after working on 2026-12-04 must still show present
+      final dec3Att = await repo.getAttendanceForDate('2026-12-03');
+      expect(dec3Att.length, 1);
+      expect(dec3Att.first.status, 'present');
+
+      // katai_piece with 0 katai must earn 0 (must not fall back to monthly salary)
+      final summary = await repo.getWorkerWageSummary(wId);
+      expect(summary['totalEarnedPaise'], 0);
+      expect(summary['netPayablePaise'], 0);
+    });
   });
 }

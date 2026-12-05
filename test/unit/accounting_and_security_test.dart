@@ -190,4 +190,68 @@ void main() {
     final partiesRestored = await partyRepo.getAllParties();
     expect(partiesRestored.length, partiesBefore.length);
   });
+
+  test('Deleting allocated bill payment restores bill unpaid balance and purchase_bill ledger matches balance', () async {
+    final supplierId = await partyRepo.insertParty(Party(
+      name: 'Surat Yarn Supplier',
+      type: 'supplier',
+      balanceType: 'payable',
+    ));
+
+    final docId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'PB-DEL-TX-1',
+        docType: 'purchase_bill',
+        tradeType: 'purchase',
+        partyId: supplierId,
+        docDate: '2026-12-03',
+        grandTotalPaise: 100000, // ₹ 1,000
+      ),
+    );
+
+    final txId = await txRepo.insertTransaction(
+      BusinessTransaction(
+        transactionDate: '2026-12-03',
+        partyId: supplierId,
+        transactionType: 'supplier_payment',
+        amountPaise: 40000, // ₹ 400
+        paymentMethod: 'cash',
+      ),
+      allocatedDocId: docId,
+    );
+
+    var doc = await docRepo.getDocumentById(docId);
+    expect(doc?.paidAmountPaise, 40000);
+    expect(doc?.remainingBalancePaise, 60000);
+    expect(doc?.paymentStatus, 'partial');
+
+    // Party ledger running balance must equal recalculated -1000 + 400 = -600 (-60000 paise)
+    final ledger = await partyRepo.getPartyLedger(supplierId);
+    expect(ledger.last['running_balance_paise'], -60000);
+
+    // Delete the payment transaction
+    await txRepo.deleteTransaction(txId);
+
+    doc = await docRepo.getDocumentById(docId);
+    expect(doc?.paidAmountPaise, 0);
+    expect(doc?.remainingBalancePaise, 100000);
+    expect(doc?.paymentStatus, 'unpaid');
+
+    final supplier = await partyRepo.getPartyById(supplierId);
+    expect(supplier?.currentBalancePaise, -100000);
+  });
+
+  test('Inventory summary valuation uses selling_rate_paise accurately', () async {
+    await invRepo.insertItem(InventoryItem(
+      designCode: 'VAL-101',
+      itemName: 'Gold Lace',
+      openingQuantity: 10.0,
+      currentStock: 10.0,
+      purchaseRatePaise: 5000,
+      sellingRatePaise: 12000, // ₹ 120
+    ));
+
+    final stats = await invRepo.getInventorySummaryStats();
+    expect(stats['totalValuationRupees'], 1200.0);
+  });
 }

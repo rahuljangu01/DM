@@ -93,6 +93,9 @@ class RealtimeSessionService {
         ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'documents', callback: onAnyDataChange)
         ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'catalog_items', callback: onAnyDataChange)
         ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'workers', callback: onAnyDataChange)
+        ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'worker_attendance', callback: onAnyDataChange)
+        ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'worker_payments', callback: onAnyDataChange)
+        ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'machine_katai', callback: onAnyDataChange)
         ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'transactions', callback: onAnyDataChange)
         ..subscribe();
     } catch (e) {

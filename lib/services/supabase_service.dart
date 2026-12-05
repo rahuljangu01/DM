@@ -1185,6 +1185,42 @@ class SupabaseService {
     });
   }
 
+  Future<void> _safeUpsertRow(Database db, String table, Map<String, dynamic> row) async {
+    final id = row['id'];
+    if (id == null) {
+      await db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.abort);
+      return;
+    }
+    final existing = await db.query(
+      table,
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      final updateMap = Map<String, dynamic>.from(row)..remove('id');
+      await db.update(table, updateMap, where: 'id = ?', whereArgs: [id]);
+    } else {
+      await db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.abort);
+    }
+  }
+
+  Future<bool> _rowExists(Database db, String table, int? id) async {
+    if (id == null) return false;
+    final rows = await db.query(table, columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  String? _normalizeDateStr(dynamic val) {
+    if (val == null) return null;
+    final s = val.toString().trim();
+    if (s.length >= 10 && RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(s)) {
+      return s.substring(0, 10);
+    }
+    return s;
+  }
+
   /// Restore user records from Supabase down to local device (syncs edits, new rows, & deletions)
   Future<SupabaseSyncResult> pullFromCloud() async {
     final client = testClient ?? http.Client();
@@ -1220,7 +1256,7 @@ class SupabaseService {
         return null;
       }
 
-      // 1. Pull Parties
+      // 1. Pull Parties (update-in-place so FK children are never cascade-deleted)
       final cloudParties = await fetchCloudTable('parties');
       if (cloudParties != null) {
         final activeIds = <int>{};
@@ -1231,7 +1267,7 @@ class SupabaseService {
           pMap.remove('status');
           if (!isDel && pMap['id'] is int) {
             activeIds.add(pMap['id'] as int);
-            await db.insert(DatabaseTables.tableParties, pMap, conflictAlgorithm: ConflictAlgorithm.replace);
+            await _safeUpsertRow(db, DatabaseTables.tableParties, pMap);
             restoredParties++;
           }
         }
@@ -1251,15 +1287,35 @@ class SupabaseService {
       final cloudDocs = await fetchCloudTable('documents');
       if (cloudDocs != null) {
         final activeIds = <int>{};
+        // Insert base documents before challan-converted documents so original_challan_id FK succeeds
+        cloudDocs.sort((a, b) {
+          final ac = a['original_challan_id'] == null ? 0 : 1;
+          final bc = b['original_challan_id'] == null ? 0 : 1;
+          return ac.compareTo(bc);
+        });
         for (final dMap in cloudDocs) {
           final isDel = dMap['is_deleted'] == true;
           dMap.remove('user_id');
           dMap.remove('is_deleted');
           dMap.remove('status');
+          if (dMap['doc_date'] != null) {
+            dMap['doc_date'] = _normalizeDateStr(dMap['doc_date']);
+          }
+          if (dMap['due_date'] != null) {
+            dMap['due_date'] = _normalizeDateStr(dMap['due_date']);
+          }
           if (!isDel && dMap['id'] is int) {
+            final partyId = dMap['party_id'] as int?;
+            if (!await _rowExists(db, DatabaseTables.tableParties, partyId)) continue;
+            final origId = dMap['original_challan_id'] as int?;
+            if (origId != null && !await _rowExists(db, DatabaseTables.tableDocuments, origId)) {
+              dMap['original_challan_id'] = null;
+            }
             activeIds.add(dMap['id'] as int);
-            await db.insert(DatabaseTables.tableDocuments, dMap, conflictAlgorithm: ConflictAlgorithm.replace);
-            restoredBills++;
+            try {
+              await _safeUpsertRow(db, DatabaseTables.tableDocuments, dMap);
+              restoredBills++;
+            } catch (_) {}
           }
         }
         if (hadSyncedBefore || cloudDocs.isNotEmpty) {
@@ -1285,8 +1341,10 @@ class SupabaseService {
           cMap.remove('updated_at');
           if (!isDel && cMap['id'] is int) {
             activeIds.add(cMap['id'] as int);
-            await db.insert(DatabaseTables.tableInventoryItems, cMap, conflictAlgorithm: ConflictAlgorithm.replace);
-            restoredCatalog++;
+            try {
+              await _safeUpsertRow(db, DatabaseTables.tableInventoryItems, cMap);
+              restoredCatalog++;
+            } catch (_) {}
           }
         }
         if (hadSyncedBefore || cloudCatalog.isNotEmpty) {
@@ -1311,8 +1369,10 @@ class SupabaseService {
           wMap.remove('status');
           if (!isDel && wMap['id'] is int) {
             activeIds.add(wMap['id'] as int);
-            await db.insert(DatabaseTables.tableWorkers, wMap, conflictAlgorithm: ConflictAlgorithm.replace);
-            restoredWorkers++;
+            try {
+              await _safeUpsertRow(db, DatabaseTables.tableWorkers, wMap);
+              restoredWorkers++;
+            } catch (_) {}
           }
         }
         if (hadSyncedBefore || cloudWorkers.isNotEmpty) {
@@ -1333,10 +1393,24 @@ class SupabaseService {
           final isDel = tMap['is_deleted'] == true;
           tMap.remove('user_id');
           tMap.remove('is_deleted');
+          tMap.remove('status');
+          if (tMap['transaction_date'] != null) {
+            tMap['transaction_date'] = _normalizeDateStr(tMap['transaction_date']);
+          }
           if (!isDel && tMap['id'] is int) {
+            final partyId = tMap['party_id'] as int?;
+            if (partyId != null && !await _rowExists(db, DatabaseTables.tableParties, partyId)) {
+              continue;
+            }
+            final relDocId = tMap['related_doc_id'] as int?;
+            if (relDocId != null && !await _rowExists(db, DatabaseTables.tableDocuments, relDocId)) {
+              tMap['related_doc_id'] = null;
+            }
             activeIds.add(tMap['id'] as int);
-            await db.insert(DatabaseTables.tableTransactions, tMap, conflictAlgorithm: ConflictAlgorithm.replace);
-            restoredTxs++;
+            try {
+              await _safeUpsertRow(db, DatabaseTables.tableTransactions, tMap);
+              restoredTxs++;
+            } catch (_) {}
           }
         }
         if (hadSyncedBefore || cloudTxs.isNotEmpty) {
@@ -1354,7 +1428,30 @@ class SupabaseService {
       if (cloudAtt != null) {
         for (final aMap in cloudAtt) {
           aMap.remove('user_id');
-          await db.insert(DatabaseTables.tableWorkerAttendance, aMap, conflictAlgorithm: ConflictAlgorithm.replace);
+          if (aMap['date'] != null) {
+            aMap['date'] = _normalizeDateStr(aMap['date']);
+          }
+          final workerId = aMap['worker_id'] as int?;
+          final dateStr = aMap['date'] as String?;
+          if (workerId == null || dateStr == null || !await _rowExists(db, DatabaseTables.tableWorkers, workerId)) {
+            continue;
+          }
+          try {
+            final byWorkerDate = await db.query(
+              DatabaseTables.tableWorkerAttendance,
+              columns: ['id'],
+              where: 'worker_id = ? AND date = ?',
+              whereArgs: [workerId, dateStr],
+              limit: 1,
+            );
+            if (byWorkerDate.isNotEmpty) {
+              final existingId = byWorkerDate.first['id'] as int;
+              final updateMap = Map<String, dynamic>.from(aMap)..remove('id');
+              await db.update(DatabaseTables.tableWorkerAttendance, updateMap, where: 'id = ?', whereArgs: [existingId]);
+            } else {
+              await _safeUpsertRow(db, DatabaseTables.tableWorkerAttendance, aMap);
+            }
+          } catch (_) {}
         }
       }
 
@@ -1362,7 +1459,14 @@ class SupabaseService {
       if (cloudWorkerPay != null) {
         for (final wpMap in cloudWorkerPay) {
           wpMap.remove('user_id');
-          await db.insert(DatabaseTables.tableWorkerPayments, wpMap, conflictAlgorithm: ConflictAlgorithm.replace);
+          if (wpMap['date'] != null) {
+            wpMap['date'] = _normalizeDateStr(wpMap['date']);
+          }
+          final workerId = wpMap['worker_id'] as int?;
+          if (workerId == null || !await _rowExists(db, DatabaseTables.tableWorkers, workerId)) continue;
+          try {
+            await _safeUpsertRow(db, DatabaseTables.tableWorkerPayments, wpMap);
+          } catch (_) {}
         }
       }
 
@@ -1370,7 +1474,14 @@ class SupabaseService {
       if (cloudKatai != null) {
         for (final kMap in cloudKatai) {
           kMap.remove('user_id');
-          await db.insert(DatabaseTables.tableMachineKataiEntries, kMap, conflictAlgorithm: ConflictAlgorithm.replace);
+          if (kMap['date'] != null) {
+            kMap['date'] = _normalizeDateStr(kMap['date']);
+          }
+          final workerId = kMap['worker_id'] as int?;
+          if (workerId == null || !await _rowExists(db, DatabaseTables.tableWorkers, workerId)) continue;
+          try {
+            await _safeUpsertRow(db, DatabaseTables.tableMachineKataiEntries, kMap);
+          } catch (_) {}
         }
       }
 

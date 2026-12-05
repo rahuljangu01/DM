@@ -80,6 +80,21 @@ class TransactionRepository {
       await _partyRepo.recalculatePartyBalance(tx.partyId!);
     }
 
+    // Push updated allocated document so paid_amount_paise / remaining_balance_paise / status stay synced
+    final targetDocId = allocatedDocId ?? tx.relatedDocId;
+    if (targetDocId != null) {
+      final db = await _dbHelper.database;
+      final docRows = await db.query(DatabaseTables.tableDocuments, where: 'id = ?', whereArgs: [targetDocId], limit: 1);
+      if (docRows.isNotEmpty) {
+        final docMap = Map<String, dynamic>.from(docRows.first);
+        SupabaseService().pushSingleRecord(
+          collection: 'bills',
+          id: targetDocId.toString(),
+          data: docMap,
+        ).catchError((_) => false);
+      }
+    }
+
     // Push transaction to Supabase in real-time
     final txData = tx.toMap();
     txData['id'] = txId;
@@ -221,6 +236,18 @@ class TransactionRepository {
 
     final partyId = rows.first['party_id'] as int?;
     final txMap = rows.first;
+    final relatedDocId = txMap['related_doc_id'] as int?;
+    final allocRows = await db.query(
+      DatabaseTables.tableTransactionAllocations,
+      columns: ['document_id'],
+      where: 'transaction_id = ?',
+      whereArgs: [txId],
+    );
+    final affectedDocIds = <int>{
+      ?relatedDocId,
+      for (final a in allocRows)
+        if (a['document_id'] is int) a['document_id'] as int,
+    };
 
     // Save to local deleted_records (Recycle Bin)
     final amountPaise = (txMap['amount_paise'] as int?) ?? 0;
@@ -230,7 +257,7 @@ class TransactionRepository {
         'entity_type': 'transaction',
         'entity_id': txId,
         'title': 'Payment #$txId',
-        'subtitle': '₹${(amountPaise / 100).toStringAsFixed(2)} • ${txMap['payment_mode'] ?? 'Cash/UPI'}',
+        'subtitle': '₹${(amountPaise / 100).toStringAsFixed(2)} • ${txMap['payment_method'] ?? 'Cash/UPI'}',
         'details_json': jsonEncode(txMap),
         'deleted_at': DateTime.now().toIso8601String(),
         'is_restored': 0,
@@ -251,6 +278,41 @@ class TransactionRepository {
       where: 'id = ?',
       whereArgs: [txId],
     );
+
+    // Recalculate paid/remaining amounts for any bill linked to the deleted payment
+    for (final docId in affectedDocIds) {
+      final docRows = await db.query(DatabaseTables.tableDocuments, where: 'id = ?', whereArgs: [docId], limit: 1);
+      if (docRows.isEmpty) continue;
+      final doc = docRows.first;
+      final grandTotal = (doc['grand_total_paise'] as num).toInt();
+      final sumRes = await db.rawQuery(
+        'SELECT COALESCE(SUM(allocated_amount_paise), 0) as total FROM ${DatabaseTables.tableTransactionAllocations} WHERE document_id = ?',
+        [docId],
+      );
+      final newPaid = ((sumRes.first['total'] as num?)?.toInt() ?? 0).clamp(0, grandTotal);
+      final newRemaining = (grandTotal - newPaid).clamp(0, grandTotal);
+      final status = (newPaid >= grandTotal && grandTotal > 0)
+          ? 'paid'
+          : (newPaid > 0 ? 'partial' : 'unpaid');
+      await db.update(
+        DatabaseTables.tableDocuments,
+        {
+          'paid_amount_paise': newPaid,
+          'remaining_balance_paise': newRemaining,
+          'payment_status': status,
+        },
+        where: 'id = ?',
+        whereArgs: [docId],
+      );
+      final updatedDocRows = await db.query(DatabaseTables.tableDocuments, where: 'id = ?', whereArgs: [docId], limit: 1);
+      if (updatedDocRows.isNotEmpty) {
+        SupabaseService().pushSingleRecord(
+          collection: 'bills',
+          id: docId.toString(),
+          data: Map<String, dynamic>.from(updatedDocRows.first),
+        ).catchError((_) => false);
+      }
+    }
 
     await db.insert(DatabaseTables.tableAuditLogs, {
       'entity_type': 'PAYMENT',

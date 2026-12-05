@@ -71,7 +71,27 @@ class DatabaseHelper {
     await _ensureWorkerTables(db);
     await _ensureDeletedRecordsTable(db);
     await _ensureAuthTables(db);
+    await _normalizeLegacyDates(db);
     return db;
+  }
+
+  Future<void> _normalizeLegacyDates(Database db) async {
+    const specs = [
+      (DatabaseTables.tableDocuments, 'doc_date'),
+      (DatabaseTables.tableDocuments, 'due_date'),
+      (DatabaseTables.tableTransactions, 'transaction_date'),
+      (DatabaseTables.tableWorkerAttendance, 'date'),
+      (DatabaseTables.tableMachineKataiEntries, 'date'),
+      (DatabaseTables.tableWorkerPayments, 'date'),
+      (DatabaseTables.tableStockMovements, 'movement_date'),
+    ];
+    for (final (table, col) in specs) {
+      try {
+        await db.rawUpdate(
+          "UPDATE $table SET $col = substr($col, 1, 10) WHERE $col IS NOT NULL AND length($col) > 10 AND $col LIKE '____-__-__%'",
+        );
+      } catch (_) {}
+    }
   }
 
   Future<void> _ensureAuthTables(Database db) async {

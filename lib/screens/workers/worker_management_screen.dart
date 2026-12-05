@@ -10,6 +10,7 @@ import '../../models/worker.dart';
 import '../../models/worker_attendance.dart';
 import '../../models/machine_katai_entry.dart';
 import '../../repositories/worker_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
 import 'add_edit_worker_dialog.dart';
@@ -79,14 +80,23 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
         _loadTabSpecificData();
       }
     });
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onCloudDataUpdated);
     _initialLoad();
   }
 
   @override
   void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onCloudDataUpdated);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onCloudDataUpdated() {
+    if (!mounted) return;
+    _loadWorkersAndMachines().then((_) {
+      if (mounted) _loadTabSpecificData();
+    });
   }
 
   Future<void> _initialLoad() async {
@@ -188,6 +198,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
       overtimeHours: overtimeHours,
     );
     await _loadAttendanceData();
+    await _loadWagesData();
   }
 
   Future<void> _markAllPresent() async {
@@ -199,6 +210,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
       }
     }
     await _loadAttendanceData();
+    await _loadWagesData();
     if (mounted) {
       final lang = Provider.of<LanguageProvider>(context, listen: false);
       ScaffoldMessenger.of(context).showSnackBar(

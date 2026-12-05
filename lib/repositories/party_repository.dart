@@ -16,7 +16,7 @@ class PartyRepository {
     final id = await db.insert(
       DatabaseTables.tableParties,
       party.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.abort,
     );
     await recalculatePartyBalance(id);
     await AuditService.instance.log(
@@ -281,6 +281,11 @@ class PartyRepository {
       whereArgs: [partyId],
     );
 
+    final updatedParty = await getPartyById(partyId);
+    if (updatedParty != null) {
+      SupabaseService().pushSingleParty(updatedParty.toMap(), partyId).catchError((_) => false);
+    }
+
     return netBalance;
   }
 
@@ -327,6 +332,16 @@ class PartyRepository {
           'credit_paise': 0,
           'ref_doc': docNum,
           'is_challan': true,
+        });
+      } else if (docType == 'purchase_bill') {
+        // Purchase bill increases payable (Credit in party ledger)
+        ledger.add({
+          'date': date,
+          'description': 'Purchase Bill #$docNum',
+          'type': 'credit',
+          'debit_paise': 0,
+          'credit_paise': total,
+          'ref_doc': docNum,
         });
       } else {
         // Sales bill increases receivable (Debit to party ledger)

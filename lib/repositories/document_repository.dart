@@ -153,21 +153,21 @@ class DocumentRepository {
       // 4. If advance payment made, record transaction
       if (paid > 0) {
         final isPurchaseDoc = doc.tradeType == 'purchase' || doc.docType == 'purchase_bill';
-        final txId = await txn.insert(DatabaseTables.tableTransactions, {
-          'transaction_date': doc.docDate,
+        final advanceTxId = await txn.insert(DatabaseTables.tableTransactions, {
+          'transaction_date': doc.docDate.length >= 10 ? doc.docDate.substring(0, 10) : doc.docDate,
           'party_id': doc.partyId,
           'transaction_type': isPurchaseDoc ? 'supplier_payment' : 'customer_receipt',
           'amount_paise': paid,
           'payment_method': paymentMethod,
-          'reference_number': 'ADV-${doc.docNumber}',
+          'reference_number': 'ADV-${docMap['doc_number']}',
           'related_doc_id': insertedDocId,
-          'notes': 'Advance payment for ${doc.docNumber}',
+          'notes': 'Advance payment for ${docMap['doc_number']}',
           'created_at': DateTime.now().toIso8601String(),
         });
 
         // Link allocation
         await txn.insert(DatabaseTables.tableTransactionAllocations, {
-          'transaction_id': txId,
+          'transaction_id': advanceTxId,
           'document_id': insertedDocId,
           'allocated_amount_paise': paid,
           'created_at': DateTime.now().toIso8601String(),
@@ -179,7 +179,7 @@ class DocumentRepository {
         'entity_type': 'BILL',
         'entity_id': insertedDocId,
         'action': 'CREATE',
-        'details': 'Created ${doc.docType.toUpperCase()}: ${doc.docNumber} for ₹ ${(grandTotal / 100).toStringAsFixed(2)}',
+        'details': 'Created ${doc.docType.toUpperCase()}: ${docMap['doc_number']} for ₹ ${(grandTotal / 100).toStringAsFixed(2)}',
         'created_at': DateTime.now().toIso8601String(),
       });
 
@@ -217,9 +217,12 @@ class DocumentRepository {
       } catch (_) {}
     }
 
-    // Push bill with line items and image to Supabase in real-time
-    final billData = doc.toMap();
-    billData['id'] = docId;
+    // Push the exact persisted bill (with computed totals/paid/balance/status) + advance transaction to Supabase
+    final db = await _dbHelper.database;
+    final persistedRows = await db.query(DatabaseTables.tableDocuments, where: 'id = ?', whereArgs: [docId], limit: 1);
+    final billData = persistedRows.isNotEmpty
+        ? Map<String, dynamic>.from(persistedRows.first)
+        : (doc.toMap()..['id'] = docId);
     if (b64 != null && b64.isNotEmpty) {
       billData['image_base64'] = b64;
     }
@@ -237,6 +240,25 @@ class DocumentRepository {
         id: docId.toString(),
         data: billData,
       ).catchError((_) => false);
+    }
+
+    if (advancePaymentPaise > 0) {
+      final advRows = await db.query(
+        DatabaseTables.tableTransactions,
+        where: 'related_doc_id = ?',
+        whereArgs: [docId],
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (advRows.isNotEmpty) {
+        final advMap = Map<String, dynamic>.from(advRows.first);
+        final advId = advMap['id'];
+        SupabaseService().pushSingleRecord(
+          collection: 'transactions',
+          id: advId.toString(),
+          data: advMap,
+        ).catchError((_) => false);
+      }
     }
 
     return docId;

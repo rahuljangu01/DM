@@ -12,11 +12,25 @@ class InventoryRepository {
 
   Future<int> insertItem(InventoryItem item) async {
     final db = await _dbHelper.database;
-    final id = await db.insert(
+    final existing = await db.query(
       DatabaseTables.tableInventoryItems,
-      item.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      columns: ['id'],
+      where: 'design_code = ?',
+      whereArgs: [item.designCode],
+      limit: 1,
     );
+    late int id;
+    if (existing.isNotEmpty) {
+      id = existing.first['id'] as int;
+      final updateMap = item.toMap()..remove('id');
+      await db.update(DatabaseTables.tableInventoryItems, updateMap, where: 'id = ?', whereArgs: [id]);
+    } else {
+      id = await db.insert(
+        DatabaseTables.tableInventoryItems,
+        item.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+    }
 
     // If opening stock > 0, log opening stock movement
     if (item.openingQuantity > 0) {
@@ -202,6 +216,11 @@ class InventoryRepository {
         'created_at': DateTime.now().toIso8601String(),
       });
     });
+
+    final updated = await getItemById(itemId);
+    if (updated != null) {
+      SupabaseService().pushSingleRecord(collection: 'catalog', id: itemId.toString(), data: updated.toMap()).catchError((_) => false);
+    }
   }
 
   /// KPI Summary Stats for Stock & Catalog Module Dashboard
@@ -218,7 +237,7 @@ class InventoryRepository {
 
     for (final m in items) {
       final stock = (m['current_stock'] as num?)?.toDouble() ?? 0.0;
-      final ratePaise = (m['sale_rate_paise'] as num?)?.toInt() ?? 0;
+      final ratePaise = (m['selling_rate_paise'] as num?)?.toInt() ?? 0;
       final warnQty = (m['low_stock_warning_qty'] as num?)?.toDouble() ?? 5.0;
 
       totalQty += stock;

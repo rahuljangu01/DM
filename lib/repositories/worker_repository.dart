@@ -22,7 +22,7 @@ class WorkerRepository {
     final id = await db.insert(
       DatabaseTables.tableWorkers,
       worker.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.abort,
     );
     await AuditService.instance.log(
       entityType: 'WORKER',
@@ -132,16 +132,25 @@ class WorkerRepository {
     final finalWorked = workedHours ?? defaultWorked;
     final finalLeave = leaveHours ?? defaultLeave;
 
+    final normalizedDate = date.trim().length >= 10 && RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(date.trim())
+        ? date.trim().substring(0, 10)
+        : date.trim();
+
     // Check if attendance already recorded for this worker on this date
     final existing = await db.query(
       DatabaseTables.tableWorkerAttendance,
       where: 'worker_id = ? AND date = ?',
-      whereArgs: [workerId, date],
+      whereArgs: [workerId, normalizedDate],
       limit: 1,
     );
 
+    final nowIso = DateTime.now().toIso8601String();
+    int recordId;
+    String createdAt = nowIso;
+
     if (existing.isNotEmpty) {
-      final existingId = existing.first['id'] as int;
+      recordId = existing.first['id'] as int;
+      createdAt = existing.first['created_at'] as String? ?? nowIso;
       await db.update(
         DatabaseTables.tableWorkerAttendance,
         {
@@ -152,23 +161,44 @@ class WorkerRepository {
           'notes': notes,
         },
         where: 'id = ?',
-        whereArgs: [existingId],
+        whereArgs: [recordId],
       );
     } else {
-      await db.insert(
+      recordId = await db.insert(
         DatabaseTables.tableWorkerAttendance,
         {
           'worker_id': workerId,
-          'date': date,
+          'date': normalizedDate,
           'status': status,
           'worked_hours': finalWorked,
           'leave_hours': finalLeave,
           'overtime_hours': overtimeHours,
           'notes': notes,
-          'created_at': DateTime.now().toIso8601String(),
+          'created_at': nowIso,
         },
       );
     }
+
+    await recalculateWorkerBalance(workerId);
+
+    final attData = {
+      'id': recordId,
+      'worker_id': workerId,
+      'date': normalizedDate,
+      'status': status,
+      'worked_hours': finalWorked,
+      'leave_hours': finalLeave,
+      'overtime_hours': overtimeHours,
+      'notes': notes,
+      'created_at': createdAt,
+    };
+    SupabaseService()
+        .pushSingleRecord(
+          collection: 'worker_attendance',
+          id: recordId.toString(),
+          data: attData,
+        )
+        .catchError((_) => false);
   }
 
   Future<List<WorkerAttendance>> getAttendanceForDate(String date) async {
@@ -177,7 +207,7 @@ class WorkerRepository {
       SELECT a.*, w.name as worker_name 
       FROM ${DatabaseTables.tableWorkerAttendance} a
       JOIN ${DatabaseTables.tableWorkers} w ON a.worker_id = w.id
-      WHERE a.date = ?
+      WHERE a.date = ? AND w.is_active = 1
       ORDER BY w.name ASC
     ''', [date]);
 
@@ -187,10 +217,11 @@ class WorkerRepository {
   Future<Map<String, int>> getAttendanceSummary(String date) async {
     final db = await _dbHelper.database;
     final results = await db.rawQuery('''
-      SELECT status, COUNT(*) as count
-      FROM ${DatabaseTables.tableWorkerAttendance}
-      WHERE date = ?
-      GROUP BY status
+      SELECT a.status, COUNT(*) as count
+      FROM ${DatabaseTables.tableWorkerAttendance} a
+      JOIN ${DatabaseTables.tableWorkers} w ON a.worker_id = w.id
+      WHERE a.date = ? AND w.is_active = 1
+      GROUP BY a.status
     ''', [date]);
 
     int present = 0;
@@ -484,7 +515,7 @@ class WorkerRepository {
     if (worker != null) {
       if (worker.wageType == 'daily') {
         earnedPaise = (totalWorkedDays * worker.ratePaise).round();
-      } else if (worker.wageType == 'katai_piece' && totalKataiPaise > 0) {
+      } else if (worker.wageType == 'katai_piece') {
         earnedPaise = totalKataiPaise;
       } else {
         // Monthly Salary base (मासिक वेतन)
@@ -526,6 +557,17 @@ class WorkerRepository {
       where: 'id = ?',
       whereArgs: [workerId],
     );
+
+    final updatedWorker = await getWorkerById(workerId);
+    if (updatedWorker != null) {
+      SupabaseService()
+          .pushSingleRecord(
+            collection: 'workers',
+            id: workerId.toString(),
+            data: updatedWorker.toMap(),
+          )
+          .catchError((_) => false);
+    }
   }
 
   // =========================================================================
@@ -652,7 +694,7 @@ class WorkerRepository {
       final totalWorkedDays = presentDays + (halfDays * 0.5);
       if (worker.wageType == 'daily') {
         earnedPaise = (totalWorkedDays * worker.ratePaise).round();
-      } else if (worker.wageType == 'katai_piece' && totalKataiPaise > 0) {
+      } else if (worker.wageType == 'katai_piece') {
         earnedPaise = totalKataiPaise;
       } else {
         // Monthly Salary (मासिक पगार)
