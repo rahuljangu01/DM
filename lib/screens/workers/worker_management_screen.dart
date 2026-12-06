@@ -270,7 +270,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: Text(
-          lang.tr(en: 'Karigar & Production Hub', hi: 'कारीगर व उत्पादन हब'),
+          lang.tr(en: 'Karigar & Katai Hub', hi: 'कारीगर व कटाई हब'),
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
         actions: [
@@ -305,7 +305,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
             ),
             Tab(
               icon: const Icon(Icons.precision_manufacturing_rounded, size: 20),
-              text: lang.tr(en: 'Machine Katai', hi: 'मशीन कटाई'),
+              text: lang.tr(en: 'Katai', hi: 'कटाई'),
             ),
             Tab(
               icon: const Icon(Icons.account_balance_wallet_rounded, size: 20),
@@ -328,22 +328,33 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
     );
   }
 
+  Future<void> _openKataiDialog({
+    Worker? worker,
+    required DateTime date,
+  }) async {
+    final res = await RecordKataiDialog.show(
+      context,
+      repository: _repo,
+      workers: _workers,
+      machines: _machines,
+      preselectedWorker: worker,
+      initialDate: date,
+    );
+    if (res == true) {
+      _loadAttendanceData();
+      _loadKataiData();
+      _loadWagesData();
+    }
+  }
+
   Widget? _buildContextualFAB(LanguageProvider lang) {
     if (_tabController.index == 1) {
-      // Machine Katai FAB
+      // Katai FAB
       return CompactFab(
         heroTag: 'fab_add_katai',
         icon: Icons.add_rounded,
         label: lang.tr(en: 'Record Katai', hi: 'नई कटाई दर्ज करें'),
-        onTap: () async {
-          final res = await RecordKataiDialog.show(
-            context,
-            repository: _repo,
-            workers: _workers,
-            machines: _machines,
-          );
-          if (res == true) _loadKataiData();
-        },
+        onTap: () => _openKataiDialog(date: _kataiDate),
       );
     } else if (_tabController.index == 2) {
       // Add Karigar FAB
@@ -582,8 +593,17 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         child: Row(
                           children: [
-                            // Worker Avatar
-                            CircleAvatar(
+                            // Tapping Karigar profile opens Katai dialog for the selected date
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => _openKataiDialog(worker: worker, date: _attendanceDate),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    children: [
+                                      // Worker Avatar
+                                      CircleAvatar(
                               radius: 20,
                               backgroundColor: const Color(0xFF0F172A).withValues(alpha: 0.08),
                               child: Text(
@@ -713,7 +733,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                     ),
                                   ),
 
-                                  // Same-day Katai Production Display & Quick Action
+                                  // Same-day Katai Display (tap Karigar profile to write Katai)
                                   Builder(
                                     builder: (_) {
                                       final dailyKatai = _dailyKataiMap[worker.id];
@@ -736,7 +756,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                               const SizedBox(width: 4),
                                               Flexible(
                                                 child: Text(
-                                                  '${lang.tr(en: 'Katai Output', hi: 'आज कटाई')}: ${totalQty.toStringAsFixed(1)} m ($entriesCount ${lang.tr(en: 'entries', hi: 'थान/रिकॉर्ड')})',
+                                                  '${lang.tr(en: 'Katai', hi: 'कटाई')}: ${totalQty.toStringAsFixed(1)} m (+)',
                                                   style: const TextStyle(
                                                     fontSize: 10.5,
                                                     fontWeight: FontWeight.bold,
@@ -750,48 +770,35 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                           ),
                                         );
                                       } else {
-                                        return InkWell(
-                                          onTap: () async {
-                                            final res = await RecordKataiDialog.show(
-                                              context,
-                                              repository: _repo,
-                                              workers: _workers,
-                                              machines: _machines,
-                                              preselectedWorker: worker,
-                                              initialDate: _attendanceDate,
-                                            );
-                                            if (res == true) {
-                                              _loadAttendanceData();
-                                              _loadKataiData();
-                                              _loadWagesData();
-                                            }
-                                          },
-                                          borderRadius: BorderRadius.circular(6),
-                                          child: Container(
-                                            margin: const EdgeInsets.only(top: 4),
-                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFF8FAFC),
-                                              borderRadius: BorderRadius.circular(6),
-                                              border: Border.all(color: const Color(0xFFCBD5E1)),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Icon(Icons.add_rounded, size: 12, color: Color(0xFF475569)),
-                                                const SizedBox(width: 3),
-                                                Text(
-                                                  lang.tr(en: '+ Add Katai for Today', hi: '+ आज की कटाई जोड़ें'),
-                                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
-                                                ),
-                                              ],
-                                            ),
+                                        return Container(
+                                          margin: const EdgeInsets.only(top: 4),
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF8FAFC),
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.add_rounded, size: 12, color: Color(0xFF475569)),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                lang.tr(en: '+ Write Katai', hi: '+ कटाई लिखें'),
+                                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
+                                              ),
+                                            ],
                                           ),
                                         );
                                       }
                                     },
                                   ),
                                 ],
+                              ),
+                            ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1084,7 +1091,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                       const Icon(Icons.precision_manufacturing_rounded, color: AppColors.primaryGold, size: 16),
                       const SizedBox(width: 6),
                       Text(
-                        lang.tr(en: 'TOTAL PRODUCTION', hi: 'कुल उत्पादन कटाई'),
+                        lang.tr(en: 'TOTAL KATAI', hi: 'कुल कटाई'),
                         style: const TextStyle(color: AppColors.goldLight, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.5),
                       ),
                     ],
@@ -1137,8 +1144,8 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                   icon: Icons.precision_manufacturing_rounded,
                   title: lang.tr(en: 'No Katai Recorded', hi: 'आज इस मशीन की कोई कटाई दर्ज नहीं है'),
                   message: lang.tr(
-                    en: 'Tap "Record Katai" below to enter meter production.',
-                    hi: 'मशीन अनुसार मीटर व कारीगर कटाई दर्ज करने हेतु नीचे "नई कटाई दर्ज करें" बटन दबाएं।',
+                    en: 'Tap "Record Katai" below to add daily katai.',
+                    hi: 'आज की कटाई लिखने के लिए नीचे "नई कटाई दर्ज करें" बटन दबाएं।',
                   ),
                 )
               : ListView.separated(
@@ -1159,7 +1166,7 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                         padding: const EdgeInsets.all(12),
                         child: Column(
                           children: [
-                            // Top Row: Machine Badge, Shift, Delete Button
+                            // Top Row: Machine Badge & Delete Button
                             Row(
                               children: [
                                 Container(
@@ -1177,24 +1184,6 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
                                       ),
                                     ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                                  decoration: BoxDecoration(
-                                    color: entry.shift == 'night'
-                                        ? const Color(0xFFEDE9FE)
-                                        : const Color(0xFFE0F2FE),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    entry.shiftDisplay(lang.isHindi),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: entry.shift == 'night' ? const Color(0xFF6D28D9) : const Color(0xFF0369A1),
-                                    ),
                                   ),
                                 ),
                                 const Spacer(),
@@ -1864,19 +1853,10 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                       textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
-                                    onPressed: () async {
-                                      final res = await RecordKataiDialog.show(
-                                        context,
-                                        repository: _repo,
-                                        workers: _workers,
-                                        machines: _machines,
-                                        preselectedWorker: worker,
-                                      );
-                                      if (res == true) {
-                                        _loadKataiData();
-                                        _loadWagesData();
-                                      }
-                                    },
+                                    onPressed: () => _openKataiDialog(
+                                      worker: worker,
+                                      date: _attendanceDate,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 6),

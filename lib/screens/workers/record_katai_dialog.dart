@@ -54,7 +54,7 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
   late DateTime _selectedDate;
   int? _selectedWorkerId;
   String? _selectedMachine;
-  String _shift = 'day'; // 'day', 'night'
+  final String _shift = 'day'; // Kept for database compatibility
   String _unit = 'meter'; // 'meter', 'piece', 'than'
 
   late TextEditingController _designController;
@@ -185,7 +185,7 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              lang.tr(en: 'Record Machine Katai', hi: 'मशीन कटाई दर्ज करें'),
+              lang.tr(en: 'Record Katai', hi: 'कटाई लिखें'),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
           ),
@@ -263,40 +263,20 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
                 ),
                 const SizedBox(height: 12),
 
-                // Shift & Unit Selection
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _shift,
-                        decoration: InputDecoration(
-                          labelText: lang.tr(en: 'Shift', hi: 'शिफ्ट'),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        ),
-                        items: [
-                          DropdownMenuItem(value: 'day', child: Text(lang.tr(en: 'Day Shift', hi: 'दिन'))),
-                          DropdownMenuItem(value: 'night', child: Text(lang.tr(en: 'Night Shift', hi: 'रात'))),
-                        ],
-                        onChanged: (val) => setState(() => _shift = val ?? 'day'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _unit,
-                        decoration: InputDecoration(
-                          labelText: lang.tr(en: 'Unit', hi: 'इकाई'),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        ),
-                        items: [
-                          DropdownMenuItem(value: 'meter', child: Text(lang.tr(en: 'Meters', hi: 'मीटर'))),
-                          DropdownMenuItem(value: 'than', child: Text(lang.tr(en: 'Thans', hi: 'थान'))),
-                          DropdownMenuItem(value: 'piece', child: Text(lang.tr(en: 'Pieces', hi: 'पीस'))),
-                        ],
-                        onChanged: (val) => setState(() => _unit = val ?? 'meter'),
-                      ),
-                    ),
+                // Unit Selection
+                DropdownButtonFormField<String>(
+                  initialValue: _unit,
+                  decoration: InputDecoration(
+                    labelText: lang.tr(en: 'Unit', hi: 'इकाई'),
+                    prefixIcon: const Icon(Icons.scale_outlined),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  items: [
+                    DropdownMenuItem(value: 'meter', child: Text(lang.tr(en: 'Meters', hi: 'मीटर'))),
+                    DropdownMenuItem(value: 'than', child: Text(lang.tr(en: 'Thans', hi: 'थान'))),
+                    DropdownMenuItem(value: 'piece', child: Text(lang.tr(en: 'Pieces', hi: 'पीस'))),
                   ],
+                  onChanged: (val) => setState(() => _unit = val ?? 'meter'),
                 ),
                 const SizedBox(height: 12),
 
@@ -311,12 +291,12 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
                 ),
                 const SizedBox(height: 12),
 
-                // Production Quantity (Meters / Thaan)
+                // Katai Quantity (Meters / Thaan / Pieces)
                 TextFormField(
                   controller: _qtyController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
-                    labelText: '${lang.tr(en: 'Production Output (Meters / Pieces)', hi: 'कटाई उत्पादन (मीटर / थान)')} *',
+                    labelText: '${lang.tr(en: 'Katai', hi: 'कटाई')} *',
                     hintText: 'e.g. 450',
                     prefixIcon: const Icon(Icons.straighten_rounded),
                     suffixText: _unit,
@@ -328,32 +308,6 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
                     }
                     return null;
                   },
-                ),
-                const SizedBox(height: 12),
-
-                // Monthly Salary Basis Notice
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF2563EB)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          lang.tr(
-                            en: 'Production tracking only. Karigar compensation is based on Monthly Salary.',
-                            hi: 'मशीन उत्पादन रिकॉर्ड (कारीगर का वेतन मासिक आधार पर तय है)।',
-                          ),
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
                 const SizedBox(height: 12),
 
