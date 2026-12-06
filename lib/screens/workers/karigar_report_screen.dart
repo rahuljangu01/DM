@@ -135,9 +135,6 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
     final presentDays = data['presentDays'] ?? 0;
     final absentDays = data['absentDays'] ?? 0;
     final halfDays = data['halfDays'] ?? 0;
-    final totalWorkedHours = (data['totalWorkedHours'] as num?)?.toDouble() ?? 0.0;
-    final totalLeaveHours = (data['totalLeaveHours'] as num?)?.toDouble() ?? 0.0;
-    final totalOtHours = (data['totalOtHours'] as num?)?.toDouble() ?? 0.0;
 
     final totalKataiEntries = data['totalKataiEntries'] ?? 0;
     final totalKataiMeters = (data['totalKataiMeters'] as num?)?.toDouble() ?? 0.0;
@@ -147,10 +144,6 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
     final totalEarnedPaise = data['totalEarnedPaise'] ?? 0;
     final netPayablePaise = data['netPayablePaise'] ?? 0;
 
-    final whStr = totalWorkedHours.toStringAsFixed(totalWorkedHours.truncateToDouble() == totalWorkedHours ? 0 : 1);
-    final lhStr = totalLeaveHours.toStringAsFixed(totalLeaveHours.truncateToDouble() == totalLeaveHours ? 0 : 1);
-    final otStr = totalOtHours.toStringAsFixed(totalOtHours.truncateToDouble() == totalOtHours ? 0 : 1);
-
     final msg = isHi
         ? '''
 📋 *DM LACE SURAT - कारीगर समग्र रिपोर्ट*
@@ -159,12 +152,11 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
 📱 *मोबाइल:* ${w.phone ?? '-'}
 📅 *अवधि:* $periodLabel
 ━━━━━━━━━━━━━━━━━━━━
-⏱️ *हाज़िरी व शिफ्ट घंटे (12 Hr/दिन आधार):*
+📋 *हाज़िरी विवरण (P / A / H):*
 • उपस्थित (P): $presentDays दिन
 • अनुपस्थित (A): $absentDays दिन
 • हाफ डे (H): $halfDays दिन
-• कुल ड्यूटी समय: $whStr घंटे | छुट्टी: $lhStr घंटे
-${totalOtHours > 0 ? '• ओवरटाइम: $otStr घंटे\n' : ''}
+
 ✂️ *कटाई उत्पादन:*
 • कुल उत्पादन: ${totalKataiMeters.toStringAsFixed(1)} मीटर ($totalKataiEntries थान/रिकॉर्ड)
 
@@ -185,12 +177,11 @@ ${totalOtHours > 0 ? '• ओवरटाइम: $otStr घंटे\n' : ''}
 📱 *Phone:* ${w.phone ?? '-'}
 📅 *Period:* $periodLabel
 ━━━━━━━━━━━━━━━━━━━━
-⏱️ *Attendance & Duty Hours (12 Hr Shift Basis):*
+📋 *Attendance Summary (P / A / H):*
 • Present (P): $presentDays days
 • Absent (A): $absentDays days
 • Half Day (H): $halfDays days
-• Total Duty: $whStr hrs | Leave: $lhStr hrs
-${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
+
 ✂️ *Production & Katai:*
 • Total Output: ${totalKataiMeters.toStringAsFixed(1)} mtr ($totalKataiEntries entries)
 
@@ -651,9 +642,6 @@ ${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
     final presentDays = data['presentDays'] ?? 0;
     final absentDays = data['absentDays'] ?? 0;
     final halfDays = data['halfDays'] ?? 0;
-    final totalWorkedHours = (data['totalWorkedHours'] as num?)?.toDouble() ?? 0.0;
-    final totalLeaveHours = (data['totalLeaveHours'] as num?)?.toDouble() ?? 0.0;
-    final totalOtHours = (data['totalOtHours'] as num?)?.toDouble() ?? 0.0;
 
     final totalKataiEntries = data['totalKataiEntries'] ?? 0;
     final totalKataiMeters = (data['totalKataiMeters'] as num?)?.toDouble() ?? 0.0;
@@ -664,10 +652,6 @@ ${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
     final netPayablePaise = data['netPayablePaise'] ?? 0;
 
     final List<Map<String, dynamic>> dayLogs = List<Map<String, dynamic>>.from(data['dayLogs'] ?? []);
-
-    final whStr = totalWorkedHours.toStringAsFixed(totalWorkedHours.truncateToDouble() == totalWorkedHours ? 0 : 1);
-    final lhStr = totalLeaveHours.toStringAsFixed(totalLeaveHours.truncateToDouble() == totalLeaveHours ? 0 : 1);
-    final otStr = totalOtHours.toStringAsFixed(totalOtHours.truncateToDouble() == totalOtHours ? 0 : 1);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
@@ -720,7 +704,7 @@ ${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
                       border: Border.all(color: AppColors.primaryGold.withValues(alpha: 0.3)),
                     ),
                     child: Text(
-                      '12 Hr / Shift Basis',
+                      'P / A / H Attendance',
                       style: const TextStyle(color: AppColors.goldLight, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -788,9 +772,9 @@ ${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
 
         const SizedBox(height: 14),
 
-        // 2. Attendance & 12-Hour Shift Metrics
+        // 2. Attendance Summary (P / A / H)
         Text(
-          lang.tr(en: '12-Hour Shift & Attendance Analysis', hi: '12 घंटे शिफ्ट व हाज़िरी विश्लेषण'),
+          lang.tr(en: 'Attendance Summary (P / A / H)', hi: 'हाज़िरी विवरण (P / A / H)'),
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A)),
         ),
         const SizedBox(height: 8),
@@ -798,23 +782,23 @@ ${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
           children: [
             Expanded(
               child: _buildMetricTile(
-                icon: Icons.timer_outlined,
-                iconColor: const Color(0xFF2563EB),
-                bgColor: const Color(0xFFEFF6FF),
-                title: lang.tr(en: 'Duty Hours', hi: 'ड्यूटी समय'),
-                value: '$whStr Hr',
-                subtitle: '$presentDays ${lang.tr(en: 'Present Days', hi: 'दिन P')}${totalOtHours > 0 ? ' (+$otStr OT)' : ' ($halfDays H)'}',
+                icon: Icons.check_circle_outline_rounded,
+                iconColor: const Color(0xFF15803D),
+                bgColor: const Color(0xFFF0FDF4),
+                title: lang.tr(en: 'Present (P)', hi: 'उपस्थित (P)'),
+                value: '$presentDays ${lang.tr(en: 'Days', hi: 'दिन')}',
+                subtitle: '$halfDays ${lang.tr(en: 'Half Days (H)', hi: 'हाफ डे (H)')}',
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: _buildMetricTile(
-                icon: Icons.beach_access_rounded,
+                icon: Icons.cancel_outlined,
                 iconColor: const Color(0xFFDC2626),
                 bgColor: const Color(0xFFFEF2F2),
-                title: lang.tr(en: 'Leave Hours', hi: 'छुट्टी समय'),
-                value: '$lhStr Hr',
-                subtitle: '$absentDays ${lang.tr(en: 'Absent Days', hi: 'दिन A')} ($halfDays H)',
+                title: lang.tr(en: 'Absent (A)', hi: 'अनुपस्थित (A)'),
+                value: '$absentDays ${lang.tr(en: 'Days', hi: 'दिन')}',
+                subtitle: lang.tr(en: 'Leave Days', hi: 'छुट्टी दिन'),
               ),
             ),
           ],
@@ -1019,19 +1003,15 @@ ${totalOtHours > 0 ? '• Overtime: $otStr hrs\n' : ''}
     if (status == 'present') {
       statusBadgeBg = const Color(0xFFDCFCE7);
       statusBadgeText = const Color(0xFF15803D);
-      statusLabel = 'P • 12 Hr Duty';
+      statusLabel = lang.tr(en: 'P • Present', hi: 'P • उपस्थित');
     } else if (status == 'absent') {
       statusBadgeBg = const Color(0xFFFEE2E2);
       statusBadgeText = const Color(0xFFB91C1C);
-      statusLabel = 'A • 12 Hr Leave';
+      statusLabel = lang.tr(en: 'A • Absent', hi: 'A • अनुपस्थित');
     } else if (status == 'half_day') {
       statusBadgeBg = const Color(0xFFFEF3C7);
       statusBadgeText = const Color(0xFFB45309);
-      final wh = att?.workedHours ?? 6.0;
-      final lh = att?.leaveHours ?? 6.0;
-      final whStr = wh.toStringAsFixed(wh.truncateToDouble() == wh ? 0 : 1);
-      final lhStr = lh.toStringAsFixed(lh.truncateToDouble() == lh ? 0 : 1);
-      statusLabel = 'H • $whStr Hr ($lhStr Hr Leave)';
+      statusLabel = lang.tr(en: 'H • Half Day', hi: 'H • हाफ डे');
     }
 
     return Card(
