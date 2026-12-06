@@ -6,6 +6,7 @@ import '../models/worker_attendance.dart';
 import '../models/machine_katai_entry.dart';
 import '../models/worker_payment.dart';
 import '../services/audit_service.dart';
+import '../services/realtime_session_service.dart';
 import '../services/supabase_service.dart';
 
 class WorkerRepository {
@@ -385,15 +386,41 @@ class WorkerRepository {
       payment.toMap(),
     );
     await recalculateWorkerBalance(payment.workerId);
+    final worker = await getWorkerById(payment.workerId);
+    final workerLabel = worker?.name ?? 'Karigar #${payment.workerId}';
+    final isAdv = payment.paymentType == 'advance' || payment.paymentType == 'kharcha_advance';
+    final categoryLabel = isAdv ? 'कारीगर उठाव / एडवांस' : 'कारीगर मज़दूरी / वेतन';
+    final txDate = payment.date.length >= 10 ? payment.date.substring(0, 10) : payment.date;
+    final noteSuffix = (payment.notes != null && payment.notes!.trim().isNotEmpty)
+        ? ' • ${payment.notes!.trim()}'
+        : '';
+
+    final txMap = <String, dynamic>{
+      'transaction_date': txDate,
+      'party_id': null,
+      'transaction_type': 'expense',
+      'amount_paise': payment.amountPaise,
+      'payment_method': payment.paymentMethod,
+      'reference_number': 'WP-$id',
+      'related_doc_id': null,
+      'expense_category': categoryLabel,
+      'notes': '👷 $workerLabel$noteSuffix',
+      'created_at': payment.createdAt,
+    };
+    final txId = await db.insert(DatabaseTables.tableTransactions, txMap);
+    txMap['id'] = txId;
+    SupabaseService().pushSingleRecord(collection: 'transactions', id: txId.toString(), data: txMap).catchError((_) => false);
+
     await AuditService.instance.log(
       entityType: 'WORKER_PAYMENT',
       entityId: id,
       action: 'CREATE',
-      details: '${payment.paymentType}: ₹ ${(payment.amountPaise / 100).toStringAsFixed(2)} to Worker ID ${payment.workerId}',
+      details: '${payment.paymentType}: ₹ ${(payment.amountPaise / 100).toStringAsFixed(2)} to $workerLabel',
     );
     final pData = payment.toMap();
     pData['id'] = id;
     SupabaseService().pushSingleRecord(collection: 'worker_payments', id: id.toString(), data: pData).catchError((_) => false);
+    RealtimeSessionService.instance.notifyLocalMutation();
     return id;
   }
 
@@ -403,9 +430,22 @@ class WorkerRepository {
     if (row.isEmpty) return 0;
     final workerId = row.first['worker_id'] as int;
 
+    final linkedTxs = await db.query(
+      DatabaseTables.tableTransactions,
+      columns: ['id'],
+      where: 'reference_number = ?',
+      whereArgs: ['WP-$id'],
+    );
+    for (final txRow in linkedTxs) {
+      final tid = txRow['id'] as int;
+      await db.delete(DatabaseTables.tableTransactions, where: 'id = ?', whereArgs: [tid]);
+      SupabaseService().deleteCloudRow(table: 'transactions', id: tid).catchError((_) => false);
+    }
+
     final count = await db.delete(DatabaseTables.tableWorkerPayments, where: 'id = ?', whereArgs: [id]);
     SupabaseService().deleteCloudRow(table: 'worker_payments', id: id).catchError((_) => false);
     await recalculateWorkerBalance(workerId);
+    RealtimeSessionService.instance.notifyLocalMutation();
     return count;
   }
 

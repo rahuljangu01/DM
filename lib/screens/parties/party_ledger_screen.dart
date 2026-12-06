@@ -16,6 +16,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/party_avatar.dart';
 import '../../widgets/upi_qr_dialog.dart';
 import '../../services/pdf_service.dart';
+import '../../services/realtime_session_service.dart';
 import '../transactions/payment_entry_screen.dart';
 import '../bills/bill_detail_screen.dart';
 import '../bills/create_edit_bill_screen.dart';
@@ -46,7 +47,18 @@ class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
   void initState() {
     super.initState();
     _repo = widget.repository ?? PartyRepository();
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onDataUpdated);
     _loadLedger();
+  }
+
+  @override
+  void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onDataUpdated);
+    super.dispose();
+  }
+
+  void _onDataUpdated() {
+    if (mounted) _loadLedger();
   }
 
   Future<void> _loadLedger() async {

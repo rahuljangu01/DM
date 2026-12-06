@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:dm_lace_surat/core/database/database_helper.dart';
+import 'package:dm_lace_surat/repositories/transaction_repository.dart';
 import 'package:dm_lace_surat/repositories/worker_repository.dart';
 import 'package:dm_lace_surat/models/worker.dart';
 import 'package:dm_lace_surat/models/machine_katai_entry.dart';
@@ -261,6 +262,31 @@ void main() {
       final summary = await repo.getWorkerWageSummary(wId);
       expect(summary['totalEarnedPaise'], 0);
       expect(summary['netPayablePaise'], 0);
+    });
+
+    test('Worker salary/advance payouts automatically reflect on Payment Ledger and reverse cleanly on delete', () async {
+      final txRepo = TransactionRepository(dbHelper: dbHelper);
+      final wId = await repo.insertWorker(Worker(name: 'Mahesh Bhai', ratePaise: 50000));
+
+      final wpId = await repo.recordPayment(WorkerPayment(
+        workerId: wId,
+        date: '2026-12-06',
+        paymentType: 'wage_payout',
+        amountPaise: 150000, // ₹ 1,500
+        paymentMethod: 'cash',
+        notes: 'Hafta payment',
+      ));
+
+      var txs = await txRepo.getTransactions(searchQuery: 'Mahesh');
+      expect(txs.length, 1);
+      expect(txs.first.transactionType, 'expense');
+      expect(txs.first.amountRupees, 1500.0);
+      expect((await txRepo.getLiquidBalances())['cash'], -1500.0);
+
+      await repo.deletePayment(wpId);
+      txs = await txRepo.getTransactions(searchQuery: 'Mahesh');
+      expect(txs, isEmpty);
+      expect((await txRepo.getLiquidBalances())['cash'], 0.0);
     });
   });
 }

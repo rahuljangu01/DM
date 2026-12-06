@@ -4,6 +4,7 @@ import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/party.dart';
 import '../services/audit_service.dart';
+import '../services/realtime_session_service.dart';
 import '../services/supabase_service.dart';
 
 class PartyRepository {
@@ -286,6 +287,7 @@ class PartyRepository {
       SupabaseService().pushSingleParty(updatedParty.toMap(), partyId).catchError((_) => false);
     }
 
+    RealtimeSessionService.instance.notifyLocalMutation();
     return netBalance;
   }
 
@@ -378,38 +380,43 @@ class PartyRepository {
       }
     }
 
-    // 3. Transactions (Receipts & Payments)
-    final txs = await db.query(
-      DatabaseTables.tableTransactions,
-      where: 'party_id = ?',
-      whereArgs: [partyId],
-      orderBy: 'transaction_date ASC',
-    );
+    // 3. Transactions (Receipts, Payments, Expenses/Income linked to party)
+    final txs = await db.rawQuery('''
+      SELECT t.*, d.doc_number as related_doc_number
+      FROM ${DatabaseTables.tableTransactions} t
+      LEFT JOIN ${DatabaseTables.tableDocuments} d ON t.related_doc_id = d.id
+      WHERE t.party_id = ?
+      ORDER BY t.transaction_date ASC, t.id ASC
+    ''', [partyId]);
 
     for (final tx in txs) {
       final txType = tx['transaction_type'] as String;
       final amount = (tx['amount_paise'] as num).toInt();
       final date = tx['transaction_date'] as String;
       final method = (tx['payment_method'] as String).toUpperCase();
+      final relDocNum = tx['related_doc_number'] as String?;
       final ref = tx['reference_number'] as String?;
+      final refTag = relDocNum != null && relDocNum.isNotEmpty
+          ? '• #$relDocNum'
+          : (ref != null && ref.isNotEmpty ? 'Ref: $ref' : '');
 
-      if (txType == 'customer_receipt') {
+      if (txType == 'customer_receipt' || txType == 'other_income') {
         ledger.add({
           'date': date,
-          'description': 'Payment Received [$method] ${ref != null ? "Ref: $ref" : ""}',
+          'description': 'Payment Received [$method] $refTag'.trim(),
           'type': 'credit',
           'debit_paise': 0,
           'credit_paise': amount,
-          'ref_doc': ref ?? 'RECEIPT',
+          'ref_doc': relDocNum ?? ref ?? 'RECEIPT',
         });
-      } else if (txType == 'supplier_payment') {
+      } else if (txType == 'supplier_payment' || txType == 'expense') {
         ledger.add({
           'date': date,
-          'description': 'Payment Made [$method] ${ref != null ? "Ref: $ref" : ""}',
+          'description': 'Payment Made [$method] $refTag'.trim(),
           'type': 'debit',
           'debit_paise': amount,
           'credit_paise': 0,
-          'ref_doc': ref ?? 'PAYMENT',
+          'ref_doc': relDocNum ?? ref ?? 'PAYMENT',
         });
       }
     }

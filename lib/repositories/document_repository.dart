@@ -6,6 +6,7 @@ import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/document.dart';
 import '../models/document_item.dart';
+import '../services/realtime_session_service.dart';
 import '../services/supabase_service.dart';
 import 'party_repository.dart';
 
@@ -398,6 +399,42 @@ class DocumentRepository {
       paymentMethod: paymentMethod,
     );
 
+    // Preserve prior partial/full payments already collected on the original challan
+    if (original.paidAmountPaise > 0) {
+      final db = await _dbHelper.database;
+      final newRows = await db.query(DatabaseTables.tableDocuments, where: 'id = ?', whereArgs: [newDocId], limit: 1);
+      if (newRows.isNotEmpty) {
+        final newGrand = (newRows.first['grand_total_paise'] as num).toInt();
+        final newPaid = ((newRows.first['paid_amount_paise'] as num).toInt() + original.paidAmountPaise).clamp(0, newGrand);
+        final newRem = (newGrand - newPaid).clamp(0, newGrand);
+        final newStatus = (newGrand > 0 && newPaid >= newGrand)
+            ? 'paid'
+            : (newPaid > 0 ? 'partial' : 'unpaid');
+        await db.update(
+          DatabaseTables.tableDocuments,
+          {
+            'paid_amount_paise': newPaid,
+            'remaining_balance_paise': newRem,
+            'payment_status': newStatus,
+          },
+          where: 'id = ?',
+          whereArgs: [newDocId],
+        );
+        await db.update(
+          DatabaseTables.tableTransactionAllocations,
+          {'document_id': newDocId},
+          where: 'document_id = ?',
+          whereArgs: [challanId],
+        );
+        await db.update(
+          DatabaseTables.tableTransactions,
+          {'related_doc_id': newDocId},
+          where: 'related_doc_id = ?',
+          whereArgs: [challanId],
+        );
+      }
+    }
+
     // Update original challan to note conversion
     final db = await _dbHelper.database;
     await db.update(
@@ -409,6 +446,8 @@ class DocumentRepository {
       whereArgs: [challanId],
     );
 
+    await _partyRepo.recalculatePartyBalance(original.partyId);
+    RealtimeSessionService.instance.notifyLocalMutation();
     return newDocId;
   }
 
@@ -472,6 +511,7 @@ class DocumentRepository {
     ).catchError((_) => false);
 
     await _partyRepo.recalculatePartyBalance(doc.partyId);
+    RealtimeSessionService.instance.notifyLocalMutation();
   }
 
   /// Permanently delete a challan or bill locally (archiving to Recycle Bin & Supabase)
@@ -529,5 +569,6 @@ class DocumentRepository {
     });
 
     await _partyRepo.recalculatePartyBalance(doc.partyId);
+    RealtimeSessionService.instance.notifyLocalMutation();
   }
 }

@@ -11,6 +11,7 @@ import '../../core/utils/date_formatter.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../../widgets/empty_state.dart';
 import '../transactions/payment_entry_screen.dart';
 
@@ -39,13 +40,19 @@ class _DueTrackingScreenState extends State<DueTrackingScreen> {
   void initState() {
     super.initState();
     _repo = widget.repository ?? DocumentRepository();
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onDataUpdated);
     _loadDues();
   }
 
   @override
   void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onDataUpdated);
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onDataUpdated() {
+    if (mounted) _loadDues();
   }
 
   Future<void> _loadDues() async {

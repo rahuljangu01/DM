@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/database/database_helper.dart';
 import '../core/database/database_tables.dart';
 import '../models/transaction.dart';
+import '../services/realtime_session_service.dart';
 import '../services/supabase_service.dart';
 import 'party_repository.dart';
 
@@ -113,6 +114,7 @@ class TransactionRepository {
       data: txData,
     ).catchError((_) => false);
 
+    RealtimeSessionService.instance.notifyLocalMutation();
     return txId;
   }
 
@@ -162,9 +164,10 @@ class TransactionRepository {
     }
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-      sql += ' AND (p.name LIKE ? OR t.notes LIKE ? OR t.expense_category LIKE ?)';
+      sql +=
+          ' AND (p.name LIKE ? OR t.notes LIKE ? OR t.expense_category LIKE ? OR t.reference_number LIKE ? OR d.doc_number LIKE ?)';
       final q = '%${searchQuery.trim()}%';
-      args.addAll([q, q, q]);
+      args.addAll([q, q, q, q, q]);
     }
 
     sql += ' ORDER BY t.transaction_date DESC, t.id DESC';
@@ -342,5 +345,6 @@ class TransactionRepository {
     if (partyId != null) {
       await _partyRepo.recalculatePartyBalance(partyId);
     }
+    RealtimeSessionService.instance.notifyLocalMutation();
   }
 }

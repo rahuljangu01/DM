@@ -16,6 +16,11 @@ class RealtimeSessionService {
 
   final ValueNotifier<int> cloudDataVersionNotifier = ValueNotifier<int>(0);
 
+  /// Trigger UI refresh across all open screens after any local DB write/delete.
+  void notifyLocalMutation() {
+    cloudDataVersionNotifier.value++;
+  }
+
   RealtimeClient? _socketClient;
   RealtimeChannel? _usersChannel;
   RealtimeChannel? _dataChannel;

@@ -13,6 +13,7 @@ import '../../repositories/dashboard_repository.dart';
 import '../../repositories/transaction_repository.dart';
 import '../../services/realtime_session_service.dart';
 import '../../widgets/badge_chip.dart';
+import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
 import '../transactions/payment_entry_screen.dart';
@@ -547,6 +548,15 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
                       ],
                     ],
                   ),
+                  if (tx.notes != null && tx.notes!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      tx.notes!,
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -564,23 +574,39 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
                   ),
                 ),
                 const SizedBox(height: 2),
-                InkWell(
-                  onTap: () => _shareTxReceipt(tx, lang),
-                  borderRadius: BorderRadius.circular(4),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2.0),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.share_outlined, size: 12, color: Color(0xFF25D366)),
-                        const SizedBox(width: 3),
-                        Text(
-                          lang.isHindi ? 'रसीद' : 'Receipt',
-                          style: const TextStyle(fontSize: 10, color: Color(0xFF15803D), fontWeight: FontWeight.w700),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () => _shareTxReceipt(tx, lang),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2.0),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.share_outlined, size: 12, color: Color(0xFF25D366)),
+                            const SizedBox(width: 3),
+                            Text(
+                              lang.isHindi ? 'रसीद' : 'Receipt',
+                              style: const TextStyle(fontSize: 10, color: Color(0xFF15803D), fontWeight: FontWeight.w700),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    if (tx.id != null) ...[
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => _confirmDeleteTx(tx, lang),
+                        borderRadius: BorderRadius.circular(4),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2.0),
+                          child: Icon(Icons.delete_outline_rounded, size: 14, color: Color(0xFFDC2626)),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),
@@ -588,6 +614,26 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteTx(BusinessTransaction tx, LanguageProvider lang) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmationDialog(
+        title: lang.tr(en: 'Delete Entry?', hi: 'एंट्री डिलीट करें?'),
+        message: lang.tr(
+          en: 'Delete ₹${tx.amountRupees.toStringAsFixed(0)} entry? Cash/Bank balance and party/challan dues will update automatically.',
+          hi: 'क्या ₹${tx.amountRupees.toStringAsFixed(0)} की यह एंट्री डिलीट करनी है? गल्ला/बैंक और पार्टी/चालान का हिसाब अपने आप अपडेट हो जाएगा।',
+        ),
+        confirmText: lang.tr(en: 'Delete', hi: 'डिलीट करें'),
+        isDestructive: true,
+      ),
+    );
+    if (confirmed == true && tx.id != null) {
+      await _repo.deleteTransaction(tx.id!);
+      _loadLedgerData();
+      _loadAnalyticsData();
+    }
   }
 
   void _shareTxReceipt(BusinessTransaction tx, LanguageProvider lang) {
