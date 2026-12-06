@@ -254,4 +254,10 @@ void main() {
     final stats = await invRepo.getInventorySummaryStats();
     expect(stats['totalValuationRupees'], 1200.0);
   });
+
+  test('DocumentItem.formatDesignWithCutMtr formats design no and packing meters cleanly', () {
+    expect(DocumentItem.formatDesignWithCutMtr('30', '18'), 'Design No 30 - 18 Mtr');
+    expect(DocumentItem.formatDesignWithCutMtr('Zari Border 2"', '18 mtr'), 'Zari Border 2" - 18 mtr');
+    expect(DocumentItem.formatDesignWithCutMtr('30', ''), '30');
+  });
 }

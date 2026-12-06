@@ -32,6 +32,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
   late TextEditingController _sellingRateController;
   late TextEditingController _alertQtyController;
   late TextEditingController _widthController;
+  late TextEditingController _packMtrController;
   late TextEditingController _colorsController;
   late TextEditingController _descriptionController;
 
@@ -66,7 +67,18 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
     _purchaseRateController = TextEditingController(text: it != null ? it.purchaseRateRupees.toString() : '0');
     _sellingRateController = TextEditingController(text: it != null ? it.sellingRateRupees.toString() : '0');
     _alertQtyController = TextEditingController(text: it?.lowStockWarningQty.toString() ?? '50');
-    _widthController = TextEditingController(text: it?.width ?? '2 Inch');
+    final rawWidth = it?.width ?? '2 Inch';
+    final widthParts = rawWidth.split('•').map((s) => s.trim()).toList();
+    String initialWidth = rawWidth;
+    String initialPackMtr = '';
+    if (widthParts.length == 2 && widthParts[1].toLowerCase().contains('mtr')) {
+      initialWidth = widthParts[0];
+      initialPackMtr = widthParts[1].replaceAll(RegExp(r'\s*mtr\s*$', caseSensitive: false), '').trim();
+    } else if (it == null) {
+      initialWidth = '2 Inch';
+    }
+    _widthController = TextEditingController(text: initialWidth);
+    _packMtrController = TextEditingController(text: initialPackMtr);
     _colorsController = TextEditingController(text: it?.colors ?? 'Gold / Silver');
     _descriptionController = TextEditingController(text: it?.description ?? '');
 
@@ -95,6 +107,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
     _sellingRateController.dispose();
     _alertQtyController.dispose();
     _widthController.dispose();
+    _packMtrController.dispose();
     _colorsController.dispose();
     _descriptionController.dispose();
     super.dispose();
@@ -239,6 +252,16 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
         } catch (_) {}
       }
 
+      final rawW = _widthController.text.trim();
+      final rawPack = _packMtrController.text.trim();
+      final packDisplay = rawPack.isEmpty
+          ? ''
+          : (RegExp(r'mtr\s*$', caseSensitive: false).hasMatch(rawPack) ? rawPack : '$rawPack Mtr');
+      final combinedWidth = [
+        if (rawW.isNotEmpty) rawW,
+        if (packDisplay.isNotEmpty) packDisplay,
+      ].join(' • ');
+
       int itemId;
       if (widget.item == null) {
         final newItem = InventoryItem(
@@ -250,7 +273,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
           sellingRatePaise: CurrencyFormatter.rupeesToPaise(sRateRupees),
           lowStockWarningQty: alertQty,
           category: _category,
-          width: _widthController.text.trim().isEmpty ? null : _widthController.text.trim(),
+          width: combinedWidth.isEmpty ? null : combinedWidth,
           colors: _colorsController.text.trim().isEmpty ? null : _colorsController.text.trim(),
           imagePath: _imagePath,
           imageBase64: _imageBase64,
@@ -267,7 +290,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
           sellingRatePaise: CurrencyFormatter.rupeesToPaise(sRateRupees),
           lowStockWarningQty: alertQty,
           category: _category,
-          width: _widthController.text.trim().isEmpty ? null : _widthController.text.trim(),
+          width: combinedWidth.isEmpty ? null : combinedWidth,
           colors: _colorsController.text.trim().isEmpty ? null : _colorsController.text.trim(),
           imagePath: _imagePath,
           imageBase64: _imageBase64,
@@ -286,7 +309,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
           'design_code': _codeController.text.trim().toUpperCase(),
           'item_name': _nameController.text.trim(),
           'category': _category,
-          'width': _widthController.text.trim(),
+          'width': combinedWidth,
           'colors': _colorsController.text.trim(),
           'unit': _unit,
           'selling_rate_paise': CurrencyFormatter.rupeesToPaise(sRateRupees),
@@ -494,7 +517,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
                         controller: _widthController,
                         decoration: const InputDecoration(
                           labelText: 'Width / Panna',
-                          hintText: 'e.g. 2 Inch, 9 Mtr',
+                          hintText: 'e.g. 2 Inch',
                           prefixIcon: Icon(Icons.straighten, color: AppColors.primaryNavy),
                         ),
                       ),
@@ -502,15 +525,27 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextFormField(
-                        controller: _colorsController,
+                        controller: _packMtrController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: const InputDecoration(
-                          labelText: 'Available Colors',
-                          hintText: 'e.g. Gold, Silver, Rani',
-                          prefixIcon: Icon(Icons.palette_outlined, color: AppColors.primaryNavy),
+                          labelText: 'Kitne Mtr (Roll/Pack)',
+                          hintText: 'e.g. 18',
+                          suffixText: 'Mtr',
+                          prefixIcon: Icon(Icons.linear_scale_rounded, color: AppColors.primaryNavy),
                         ),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 14),
+
+                TextFormField(
+                  controller: _colorsController,
+                  decoration: const InputDecoration(
+                    labelText: 'Available Colors',
+                    hintText: 'e.g. Gold, Silver, Rani',
+                    prefixIcon: Icon(Icons.palette_outlined, color: AppColors.primaryNavy),
+                  ),
                 ),
                 const SizedBox(height: 14),
 

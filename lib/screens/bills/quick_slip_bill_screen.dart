@@ -54,6 +54,8 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
   final TextEditingController _totalAmountController = TextEditingController();
   final TextEditingController _partySearchController = TextEditingController();
   final TextEditingController _slipNumberController = TextEditingController();
+  final TextEditingController _designNoController = TextEditingController();
+  final TextEditingController _cutMtrController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
   @override
@@ -69,6 +71,8 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
     _totalAmountController.dispose();
     _partySearchController.dispose();
     _slipNumberController.dispose();
+    _designNoController.dispose();
+    _cutMtrController.dispose();
     super.dispose();
   }
 
@@ -336,9 +340,17 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
 
     try {
 
+      final designDisplay = DocumentItem.formatDesignWithCutMtr(
+        _designNoController.text,
+        _cutMtrController.text,
+      );
+      final itemTitle = designDisplay.isNotEmpty
+          ? designDisplay
+          : (lang.isHindi ? 'सूरत चालान पर्ची' : 'Challan Slip');
+
       final item = DocumentItem(
-        itemName: lang.isHindi ? 'सूरत चालान पर्ची' : 'Challan Slip',
-        description: 'Challan $finalDocNumber',
+        itemName: itemTitle,
+        description: designDisplay.isNotEmpty ? 'Challan $finalDocNumber • $designDisplay' : 'Challan $finalDocNumber',
         quantity: 1.0,
         unit: 'pck',
         ratePaise: totalPaise,
@@ -373,7 +385,9 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
         imagePath: _imagePath,
         imageBase64: _imageBase64,
         imageUrl: _imageUrl,
-        notes: 'Challan: $finalDocNumber • ${partyToUse.name}',
+        notes: designDisplay.isNotEmpty
+            ? 'Challan: $finalDocNumber • ${partyToUse.name} • $designDisplay'
+            : 'Challan: $finalDocNumber • ${partyToUse.name}',
         items: [item],
       );
 
@@ -392,7 +406,7 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
         }
         cloudMap['items_json'] = jsonEncode([
           {
-            'item_name': lang.isHindi ? 'सूरत चालान पर्ची' : 'Challan Slip',
+            'item_name': itemTitle,
             'quantity': 1.0,
             'line_total_paise': totalPaise,
           }
@@ -1022,6 +1036,57 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
                 borderSide: const BorderSide(color: AppColors.primaryNavy, width: 1.8),
               ),
             ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // Field 2B: Design No. & Kitne Mtr me ja rha hai (e.g. Design No 30 - 18 Mtr)
+          Text(
+            lang.isHindi ? 'डिज़ाइन नंबर व मीटर कट (उदा. 30 - 18 Mtr)' : 'Design No. & Roll Mtr (e.g. 30 - 18 Mtr)',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF1E293B)),
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _designNoController,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    prefixIcon: const Icon(Icons.style_outlined, size: 19, color: Color(0xFF64748B)),
+                    hintText: lang.isHindi ? 'डिज़ाइन नं (30)' : 'Design No (30)',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: AppColors.primaryNavy, width: 1.8),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _cutMtrController,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    suffixText: 'Mtr',
+                    hintText: lang.isHindi ? '18 Mtr' : '18 Mtr',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: AppColors.primaryNavy, width: 1.8),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
 
           const SizedBox(height: 14),

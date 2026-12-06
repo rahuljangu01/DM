@@ -525,12 +525,30 @@ class _CreateEditBillScreenState extends State<CreateEditBillScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
+                  flex: 3,
                   child: TextFormField(
                     controller: item.nameController,
                     decoration: const InputDecoration(
-                      hintText: 'Lace Design Name (e.g. Zari Border 2")',
+                      labelText: 'Design No. / Name',
+                      hintText: 'e.g. 30 ya Zari Border',
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: item.cutMtrController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Kitne Mtr',
+                      hintText: '18',
+                      suffixText: 'Mtr',
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -648,12 +666,14 @@ class _CreateEditBillScreenState extends State<CreateEditBillScreen> {
 
 class _BillItemDraft {
   final TextEditingController nameController = TextEditingController();
+  final TextEditingController cutMtrController = TextEditingController();
   final TextEditingController qtyController = TextEditingController(text: '1');
   final TextEditingController rateController = TextEditingController(text: '0');
   String unit = 'meter';
 
   void dispose() {
     nameController.dispose();
+    cutMtrController.dispose();
     qtyController.dispose();
     rateController.dispose();
   }
@@ -665,8 +685,14 @@ class _BillItemDraft {
   int get lineTotalPaise => taxableAmountPaise;
 
   DocumentItem toDocumentItem() {
+    final formattedName = DocumentItem.formatDesignWithCutMtr(
+      nameController.text,
+      cutMtrController.text,
+    );
+    final cutDisplay = DocumentItem.formatCutMtr(cutMtrController.text);
     return DocumentItem(
-      itemName: nameController.text.trim(),
+      itemName: formattedName,
+      description: cutDisplay.isNotEmpty ? 'Roll Cut: $cutDisplay' : null,
       quantity: quantity,
       unit: unit,
       ratePaise: ratePaise,

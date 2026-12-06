@@ -34,6 +34,25 @@ class DocumentItem {
               gstRatePercent,
             );
 
+  static String formatCutMtr(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (RegExp(r'(mtr|meter|m)\s*$', caseSensitive: false).hasMatch(trimmed)) {
+      return trimmed;
+    }
+    return '$trimmed Mtr';
+  }
+
+  /// Combines a design code/name with its packing cut length (e.g. "Design No 30 - 18 Mtr").
+  static String formatDesignWithCutMtr(String designInput, String cutMtrInput) {
+    final design = designInput.trim();
+    final mtr = formatCutMtr(cutMtrInput);
+    if (mtr.isEmpty) return design;
+    if (design.isEmpty) return mtr;
+    final prefix = RegExp(r'^\d+[A-Za-z-]*$').hasMatch(design) ? 'Design No $design' : design;
+    return '$prefix - $mtr';
+  }
+
   static int _calculateTaxable(double qty, int rate, int discount) {
     final raw = (qty * rate).round();
     final afterDiscount = raw - discount;
