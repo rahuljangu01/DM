@@ -80,7 +80,8 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
     setState(() => _isLoading = true);
     final selectedType = _types[_tabController.index];
 
-    final allDocs = await _repo.getDocuments(docType: 'all');
+    final rawDocs = await _repo.getDocuments(docType: 'all');
+    final allDocs = rawDocs.where((d) => !d.isCancelled).toList();
     double totalSales = 0.0;
     double totalPurchase = 0.0;
     double unpaidBal = 0.0;
@@ -89,6 +90,7 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
     int unpaid = 0;
 
     for (final d in allDocs) {
+      if (d.isConvertedChallan) continue;
       if (d.tradeType == 'purchase' || d.docType == 'purchase_bill') {
         inward++;
         totalPurchase += d.grandTotalRupees;
@@ -105,7 +107,7 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
     // Filter documents for current tab view
     List<BusinessDocument> filtered;
     if (selectedType == 'unpaid') {
-      filtered = allDocs.where((d) => d.remainingBalancePaise > 0).toList();
+      filtered = allDocs.where((d) => !d.isConvertedChallan && d.remainingBalancePaise > 0).toList();
     } else if (selectedType == 'outward') {
       filtered = allDocs.where((d) => d.tradeType != 'purchase' && d.docType != 'purchase_bill').toList();
     } else if (selectedType == 'inward') {

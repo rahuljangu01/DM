@@ -73,7 +73,7 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
     );
     if (mounted) {
       setState(() {
-        _challans = list;
+        _challans = list.where((d) => !d.isCancelled).toList();
         _isLoading = false;
       });
     }
@@ -135,6 +135,7 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
       ),
       body: Column(
         children: [
+          _buildChallanSummaryStrip(lang),
           // Search Bar
           Container(
             color: AppColors.surfaceWhite,
@@ -242,6 +243,53 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
               label: lang.isHindi ? 'नया चालान' : 'New Challan',
               onTap: () => _navigateToCreateChallan(),
             ),
+    );
+  }
+
+  Widget _buildChallanSummaryStrip(LanguageProvider lang) {
+    final active = _challans.where((d) => !d.isCancelled && !d.isConvertedChallan).toList();
+    final totalPaise = active.fold<int>(0, (sum, d) => sum + d.grandTotalPaise);
+    final duePaise = active.fold<int>(0, (sum, d) => sum + d.remainingBalancePaise);
+    return Container(
+      width: double.infinity,
+      color: AppColors.primaryNavy,
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildSummaryCell(
+              lang.tr(en: 'Total Challans', hi: 'कुल चालान'),
+              '${active.length}',
+              Colors.white,
+            ),
+          ),
+          Expanded(
+            child: _buildSummaryCell(
+              lang.tr(en: 'Total Value', hi: 'कुल रकम'),
+              CurrencyFormatter.formatPaise(totalPaise, showDecimals: false),
+              AppColors.primaryGold,
+            ),
+          ),
+          Expanded(
+            child: _buildSummaryCell(
+              lang.tr(en: 'Pending Due', hi: 'बाकी लेना'),
+              CurrencyFormatter.formatPaise(duePaise, showDecimals: false),
+              duePaise > 0 ? const Color(0xFFFCA5A5) : const Color(0xFF86EFAC),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryCell(String label, String value, Color valueColor) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 10.5, color: Colors.white70, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        Text(value, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: valueColor)),
+      ],
     );
   }
 
@@ -446,9 +494,24 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                       ],
                     ),
                   ),
-                  Text(
-                    CurrencyFormatter.format(doc.grandTotalRupees),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primaryNavy),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        CurrencyFormatter.format(doc.grandTotalRupees),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primaryNavy),
+                      ),
+                      if (isPartial)
+                        Text(
+                          '${lang.tr(en: 'Paid', hi: 'जमा')}: ${CurrencyFormatter.formatPaise(doc.paidAmountPaise, showDecimals: false)} • ${lang.tr(en: 'Due', hi: 'बाकी')}: ${CurrencyFormatter.formatPaise(doc.remainingBalancePaise, showDecimals: false)}',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                        )
+                      else if (!isPaid && !isConverted && doc.remainingBalancePaise > 0)
+                        Text(
+                          '${lang.tr(en: 'Due', hi: 'बाकी')}: ${CurrencyFormatter.formatPaise(doc.remainingBalancePaise, showDecimals: false)}',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
+                        ),
+                    ],
                   ),
                 ],
               ),
