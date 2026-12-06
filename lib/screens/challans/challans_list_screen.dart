@@ -8,11 +8,13 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../../widgets/badge_chip.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
 import '../../widgets/interactive_slip_viewer.dart';
 import '../bills/bill_detail_screen.dart';
+import '../transactions/payment_entry_screen.dart';
 import 'create_edit_challan_screen.dart';
 import 'convert_challan_dialog.dart';
 
@@ -30,19 +32,36 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   List<BusinessDocument> _challans = [];
   bool _isLoading = true;
   String _searchQuery = '';
+  String _paymentFilter = 'all'; // 'all', 'paid', 'unpaid'
   final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? DocumentRepository();
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_loadChallans);
     _loadChallans();
   }
 
   @override
   void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_loadChallans);
     _searchController.dispose();
     super.dispose();
+  }
+
+  bool _isChallanPaid(BusinessDocument doc) {
+    return doc.paymentStatus == 'paid' ||
+        (doc.grandTotalPaise > 0 && doc.remainingBalancePaise <= 0);
+  }
+
+  List<BusinessDocument> get _filteredChallans {
+    if (_paymentFilter == 'paid') {
+      return _challans.where(_isChallanPaid).toList();
+    } else if (_paymentFilter == 'unpaid') {
+      return _challans.where((d) => !_isChallanPaid(d) && !d.isCancelled).toList();
+    }
+    return _challans;
   }
 
   Future<void> _loadChallans() async {
@@ -74,28 +93,42 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
           Container(
             color: AppColors.surfaceWhite,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: 'Search challan # or customer...',
-                prefixIcon: const Icon(Icons.search, size: 20),
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 18),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                          _loadChallans();
-                        },
-                      )
-                    : null,
-              ),
-              onChanged: (val) {
-                setState(() => _searchQuery = val);
-                _loadChallans();
-              },
+            child: Column(
+              children: [
+                TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: 'Search challan # or customer...',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                              _loadChallans();
+                            },
+                          )
+                        : null,
+                  ),
+                  onChanged: (val) {
+                    setState(() => _searchQuery = val);
+                    _loadChallans();
+                  },
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _buildFilterChip('all', lang.tr(en: 'All', hi: 'सभी')),
+                    const SizedBox(width: 6),
+                    _buildFilterChip('unpaid', lang.tr(en: 'Pending Pay', hi: 'बाकी पेमेंट')),
+                    const SizedBox(width: 6),
+                    _buildFilterChip('paid', lang.tr(en: 'Paid ✔️', hi: 'पेमेंट हो गया ✔️')),
+                  ],
+                ),
+              ],
             ),
           ),
 
@@ -103,7 +136,7 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator(color: AppColors.primaryGold))
-                : _challans.isEmpty
+                : _filteredChallans.isEmpty
                     ? EmptyState(
                         icon: Icons.local_shipping_outlined,
                         title: 'No Delivery Challans Found',
@@ -116,10 +149,10 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                         onRefresh: _loadChallans,
                         child: ListView.separated(
                           padding: const EdgeInsets.all(12),
-                          itemCount: _challans.length,
+                          itemCount: _filteredChallans.length,
                           separatorBuilder: (context, index) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
-                            final doc = _challans[index];
+                            final doc = _filteredChallans[index];
                             return _buildChallanCard(doc, lang);
                           },
                         ),
@@ -136,8 +169,30 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
     );
   }
 
+  Widget _buildFilterChip(String id, String label) {
+    final selected = _paymentFilter == id;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: selected ? Colors.white : AppColors.primaryNavy,
+        ),
+      ),
+      selected: selected,
+      selectedColor: AppColors.primaryNavy,
+      backgroundColor: const Color(0xFFF1F5F9),
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => setState(() => _paymentFilter = id),
+    );
+  }
+
   Widget _buildChallanCard(BusinessDocument doc, LanguageProvider lang) {
     final isConverted = doc.notes != null && doc.notes!.contains('Converted to');
+    final isPaid = _isChallanPaid(doc);
+    final isPartial = doc.paymentStatus == 'partial' && doc.remainingBalancePaise > 0;
     final hasSlipPhoto = doc.hasImage || (doc.imageBase64 != null && doc.imageBase64!.isNotEmpty);
 
     return Card(
@@ -195,8 +250,14 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                     ],
                   ),
                   BadgeChip(
-                    label: isConverted ? 'CONVERTED TO BILL' : 'DISPATCHED',
-                    type: isConverted ? BadgeType.paid : BadgeType.partial,
+                    label: isPaid
+                        ? (lang.isHindi ? 'पेमेंट हो गया' : 'PAID')
+                        : (isPartial
+                            ? (lang.isHindi ? 'आंशिक पेमेंट' : 'PARTIAL')
+                            : (isConverted ? 'CONVERTED' : 'DISPATCHED')),
+                    type: isPaid
+                        ? BadgeType.paid
+                        : (isPartial || !isConverted ? BadgeType.partial : BadgeType.paid),
                   ),
                 ],
               ),
@@ -272,8 +333,11 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                 ],
               ),
               const Divider(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -289,12 +353,72 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                       _loadChallans();
                     },
                   ),
+                  if (isPaid)
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFDCFCE7),
+                        foregroundColor: const Color(0xFF15803D),
+                        elevation: 0,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          side: const BorderSide(color: Color(0xFF86EFAC)),
+                        ),
+                      ),
+                      icon: const Icon(Icons.check_circle_rounded, size: 15),
+                      label: Text(
+                        lang.isHindi ? 'पेमेंट हो गया' : 'Payment Done',
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => BillDetailScreen(documentId: doc.id!)),
+                        );
+                        _loadChallans();
+                      },
+                    )
+                  else if (!doc.isCancelled && doc.remainingBalancePaise > 0)
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFEFF6FF),
+                        foregroundColor: const Color(0xFF2563EB),
+                        elevation: 0,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                        ),
+                      ),
+                      icon: const Icon(Icons.payment_rounded, size: 15),
+                      label: Text(
+                        doc.isPurchase
+                            ? (lang.isHindi ? 'भुगतान दें' : 'Pay')
+                            : (lang.isHindi ? 'पेमेंट लें' : 'Collect Pay'),
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PaymentEntryScreen(
+                              initialPartyId: doc.partyId,
+                              initialRelatedDocId: doc.id,
+                              initialTxType: doc.isPurchase ? 'supplier_payment' : 'customer_receipt',
+                              initialAmountRupees: doc.remainingBalanceRupees,
+                            ),
+                          ),
+                        );
+                        _loadChallans();
+                      },
+                    ),
                   if (!isConverted)
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.primaryNavy,
                         side: const BorderSide(color: AppColors.primaryNavy),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       ),
                       icon: const Icon(Icons.receipt_long, size: 15),
                       label: Text(lang.isHindi ? 'बिल बनाएं' : 'Convert to Bill', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),

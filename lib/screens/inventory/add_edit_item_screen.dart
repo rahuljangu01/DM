@@ -36,7 +36,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
   late TextEditingController _colorsController;
   late TextEditingController _descriptionController;
 
-  String _unit = 'meter';
+  String _unit = 'piece';
   String _category = 'Zari Border';
   String? _imagePath;
   String? _imageBase64;
@@ -83,7 +83,7 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
     _descriptionController = TextEditingController(text: it?.description ?? '');
 
     if (it != null) {
-      _unit = it.unit;
+      _unit = 'piece';
       if (it.category != null && it.category!.isNotEmpty) {
         if (_categories.contains(it.category)) {
           _category = it.category!;
@@ -550,19 +550,15 @@ class _AddEditItemScreenState extends State<AddEditItemScreen> {
                 const SizedBox(height: 14),
 
                 DropdownButtonFormField<String>(
-                  initialValue: _unit,
+                  initialValue: 'piece',
                   decoration: InputDecoration(
                     labelText: Provider.of<LanguageProvider>(context, listen: false).tr(en: 'Unit of Measurement', hi: 'इकाई (Unit)'),
                     prefixIcon: const Icon(Icons.straighten, color: AppColors.primaryNavy),
                   ),
-                  items: [
-                    DropdownMenuItem(value: 'meter', child: Text(Provider.of<LanguageProvider>(context, listen: false).tr(en: 'Meter', hi: 'मीटर (Meter)'))),
-                    DropdownMenuItem(value: 'roll', child: Text(Provider.of<LanguageProvider>(context, listen: false).tr(en: 'Roll / Than', hi: 'रोल / थान (Roll)'))),
-                    DropdownMenuItem(value: 'piece', child: Text(Provider.of<LanguageProvider>(context, listen: false).tr(en: 'Piece / Nag', hi: 'नग / पीस (Piece)'))),
-                    DropdownMenuItem(value: 'kg', child: Text(Provider.of<LanguageProvider>(context, listen: false).tr(en: 'Kg', hi: 'किलो (Kg)'))),
-                    DropdownMenuItem(value: 'yard', child: Text(Provider.of<LanguageProvider>(context, listen: false).tr(en: 'Yard', hi: 'गज (Yard)'))),
+                  items: const [
+                    DropdownMenuItem(value: 'piece', child: Text('Pcs')),
                   ],
-                  onChanged: (v) => setState(() => _unit = v!),
+                  onChanged: (v) => setState(() => _unit = v ?? 'piece'),
                 ),
                 const SizedBox(height: 14),
 

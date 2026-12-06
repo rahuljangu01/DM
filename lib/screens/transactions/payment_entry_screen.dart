@@ -6,7 +6,9 @@ import '../../core/localization/language_provider.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/party.dart';
+import '../../models/document.dart';
 import '../../models/transaction.dart';
+import '../../repositories/document_repository.dart';
 import '../../repositories/party_repository.dart';
 import '../../repositories/transaction_repository.dart';
 import '../../services/supabase_service.dart';
@@ -37,11 +39,14 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
   final _formKey = GlobalKey<FormState>();
   late TransactionRepository _txRepo;
   late PartyRepository _partyRepo;
+  final DocumentRepository _docRepo = DocumentRepository();
 
   DateTime _txDate = DateTime.now();
   String _txType = 'expense';
   Party? _selectedParty;
   List<Party> _parties = [];
+  List<BusinessDocument> _partyDocs = [];
+  int? _selectedDocId;
 
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
@@ -97,8 +102,28 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
     if (widget.initialAmountRupees != null && widget.initialAmountRupees! > 0) {
       _amountController.text = widget.initialAmountRupees!.toStringAsFixed(0);
     }
+    _selectedDocId = widget.initialRelatedDocId;
 
     _loadData();
+  }
+
+  Future<void> _loadPartyDocs(int? partyId) async {
+    if (partyId == null) {
+      if (mounted) setState(() => _partyDocs = []);
+      return;
+    }
+    final allPartyDocs = await _docRepo.getDocuments(partyId: partyId);
+    final openDocs = allPartyDocs
+        .where((d) => !d.isCancelled && (d.remainingBalancePaise > 0 || d.id == _selectedDocId))
+        .toList();
+    if (mounted) {
+      setState(() {
+        _partyDocs = openDocs;
+        if (_selectedDocId != null && !openDocs.any((d) => d.id == _selectedDocId)) {
+          _selectedDocId = null;
+        }
+      });
+    }
   }
 
   Future<void> _loadData() async {
@@ -116,6 +141,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         _selectedParty = matchedParty;
         _isLoading = false;
       });
+      await _loadPartyDocs(matchedParty?.id);
     }
   }
 
@@ -267,6 +293,8 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           ? _notesController.text.trim()
           : (_txType == 'expense' ? expenseCat : null);
 
+      final targetDocId = _txType == 'expense' ? null : (_selectedDocId ?? widget.initialRelatedDocId);
+
       final tx = BusinessTransaction(
         transactionDate: DateFormatter.toIso(_txDate).substring(0, 10),
         partyId: _selectedParty?.id,
@@ -274,11 +302,12 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         transactionType: _txType,
         amountPaise: CurrencyFormatter.rupeesToPaise(amountRupees),
         paymentMethod: _paymentMethod,
+        relatedDocId: targetDocId,
         expenseCategory: expenseCat,
         notes: notesText,
       );
 
-      final txId = await _txRepo.insertTransaction(tx);
+      final txId = await _txRepo.insertTransaction(tx, allocatedDocId: targetDocId);
 
       // Real-time Cloud Mirroring
       try {
@@ -699,9 +728,64 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                   ),
                 );
               }).toList(),
-              onChanged: (p) => setState(() => _selectedParty = p),
+              onChanged: (p) {
+                setState(() {
+                  _selectedParty = p;
+                  _selectedDocId = null;
+                });
+                _loadPartyDocs(p?.id);
+              },
               validator: (p) => p == null ? lang.tr(en: 'Select party', hi: 'पार्टी चुनें') : null,
             ),
+            if (_partyDocs.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                lang.tr(en: 'Link to Challan / Bill (Optional)', hi: 'चालान / बिल नंबर से जोड़ें (वैकल्पिक)'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<int?>(
+                initialValue: _selectedDocId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  prefixIcon: const Icon(Icons.receipt_long_rounded, size: 19, color: Color(0xFF64748B)),
+                ),
+                items: [
+                  DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text(
+                      lang.tr(en: 'General On-Account Payment', hi: 'सामान्य खाता पेमेंट (बिना चालान लिंक)'),
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  ..._partyDocs.map((d) {
+                    final kind = d.isChallan ? 'Challan' : 'Bill';
+                    return DropdownMenuItem<int?>(
+                      value: d.id,
+                      child: Text(
+                        '$kind #${d.docNumber} • ${lang.tr(en: 'Due', hi: 'बाकी')} ${CurrencyFormatter.format(d.remainingBalanceRupees)}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }),
+                ],
+                onChanged: (docId) {
+                  setState(() {
+                    _selectedDocId = docId;
+                    if (docId != null && _amountController.text.trim().isEmpty) {
+                      final matched = _partyDocs.where((d) => d.id == docId).firstOrNull;
+                      if (matched != null && matched.remainingBalanceRupees > 0) {
+                        _amountController.text = matched.remainingBalanceRupees.toStringAsFixed(0);
+                      }
+                    }
+                  });
+                },
+              ),
+            ],
             const SizedBox(height: 16),
           ],
 

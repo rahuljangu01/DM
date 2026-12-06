@@ -809,6 +809,35 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
                             ),
                           ),
                         ),
+                      ] else if (!doc.isCancelled && doc.grandTotalPaise > 0 && doc.remainingBalancePaise <= 0) ...[
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => BillDetailScreen(documentId: doc.id!)),
+                            );
+                            _loadDocuments();
+                          },
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFF86EFAC)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.check_circle_rounded, size: 12, color: Color(0xFF15803D)),
+                                const SizedBox(width: 4),
+                                Text(
+                                  lang.isHindi ? 'पेमेंट हो गया' : 'Paid',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF15803D)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ],
                   ),

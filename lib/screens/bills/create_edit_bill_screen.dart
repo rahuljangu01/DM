@@ -586,19 +586,16 @@ class _CreateEditBillScreenState extends State<CreateEditBillScreen> {
                 Expanded(
                   flex: 2,
                   child: DropdownButtonFormField<String>(
-                    initialValue: item.unit,
+                    initialValue: 'piece',
                     isDense: true,
                     decoration: const InputDecoration(
                       labelText: 'Unit',
                       contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'meter', child: Text('Mtr')),
-                      DropdownMenuItem(value: 'roll', child: Text('Roll')),
-                      DropdownMenuItem(value: 'piece', child: Text('Pc')),
-                      DropdownMenuItem(value: 'kg', child: Text('Kg')),
+                      DropdownMenuItem(value: 'piece', child: Text('Pcs')),
                     ],
-                    onChanged: (v) => setState(() => item.unit = v!),
+                    onChanged: (v) => setState(() => item.unit = v ?? 'piece'),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -669,7 +666,7 @@ class _BillItemDraft {
   final TextEditingController cutMtrController = TextEditingController();
   final TextEditingController qtyController = TextEditingController(text: '1');
   final TextEditingController rateController = TextEditingController(text: '0');
-  String unit = 'meter';
+  String unit = 'piece';
 
   void dispose() {
     nameController.dispose();

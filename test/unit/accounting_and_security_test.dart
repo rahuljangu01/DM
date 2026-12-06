@@ -260,4 +260,46 @@ void main() {
     expect(DocumentItem.formatDesignWithCutMtr('Zari Border 2"', '18 mtr'), 'Zari Border 2" - 18 mtr');
     expect(DocumentItem.formatDesignWithCutMtr('30', ''), '30');
   });
+
+  test('Paying a Challan marks challan paymentStatus paid and clears remaining balance', () async {
+    final custId = await partyRepo.insertParty(Party(name: 'Anil Lace Center', type: 'customer'));
+    final challanId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: '191',
+        docType: 'challan',
+        partyId: custId,
+        docDate: '2026-12-06',
+        grandTotalPaise: 50000,
+        items: [
+          DocumentItem(
+            itemName: DocumentItem.formatDesignWithCutMtr('30', '18'),
+            quantity: 5,
+            unit: 'piece',
+            ratePaise: 10000,
+          ),
+        ],
+      ),
+    );
+
+    var challan = await docRepo.getDocumentById(challanId);
+    expect(challan?.paymentStatus, 'unpaid');
+    expect(challan?.remainingBalancePaise, 50000);
+
+    await txRepo.insertTransaction(
+      BusinessTransaction(
+        transactionDate: '2026-12-06',
+        partyId: custId,
+        transactionType: 'customer_receipt',
+        amountPaise: 50000,
+        paymentMethod: 'upi',
+        relatedDocId: challanId,
+      ),
+      allocatedDocId: challanId,
+    );
+
+    challan = await docRepo.getDocumentById(challanId);
+    expect(challan?.paymentStatus, 'paid');
+    expect(challan?.paidAmountPaise, 50000);
+    expect(challan?.remainingBalancePaise, 0);
+  });
 }
