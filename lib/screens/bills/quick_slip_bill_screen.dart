@@ -85,12 +85,6 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
       _partySearchController.text = matchedParty.name;
     }
 
-    // Auto-suggest next slip number
-    try {
-      final nextNum = await _docRepo.generateNextDocNumber('challan');
-      _slipNumberController.text = nextNum;
-    } catch (_) {}
-
     if (mounted) {
       setState(() {
         _parties = parties;
@@ -303,33 +297,44 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
       return;
     }
 
+    final finalDocNumber = _slipNumberController.text.trim();
+    if (finalDocNumber.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(lang.isHindi ? 'कृपया चालान नंबर दर्ज करें' : 'Please enter challan number'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     final totalPaise = CurrencyFormatter.rupeesToPaise(totalRupees);
+
+    // Check duplicate before saving so manual challan number is never silently replaced
+    final db = await DatabaseHelper.instance.database;
+    final duplicateCheck = await db.rawQuery(
+      'SELECT 1 FROM ${DatabaseTables.tableDocuments} WHERE doc_number = ? LIMIT 1',
+      [finalDocNumber],
+    );
+    if (duplicateCheck.isNotEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              lang.isHindi
+                  ? 'चालान नंबर #$finalDocNumber पहले से मौजूद है! कृपया अलग नंबर डालें।'
+                  : 'Challan #$finalDocNumber already exists! Please enter a different number.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
 
     setState(() => _isSaving = true);
 
     try {
-      // Slip number: use user's handwritten slip number or auto-generate
-      String finalDocNumber = _slipNumberController.text.trim();
-      if (finalDocNumber.isEmpty) {
-        finalDocNumber = await _docRepo.generateNextDocNumber('challan');
-      } else if (!finalDocNumber.toUpperCase().startsWith('CH-') &&
-          !finalDocNumber.toUpperCase().startsWith('DC-') &&
-          !finalDocNumber.toUpperCase().startsWith('INV-') &&
-          !finalDocNumber.toUpperCase().startsWith('KB-') &&
-          !finalDocNumber.toUpperCase().startsWith('PO-')) {
-        finalDocNumber = 'CH-$finalDocNumber';
-      }
-
-      // Pre-check uniqueness so duplicates never fail
-      final db = await DatabaseHelper.instance.database;
-      final duplicateCheck = await db.rawQuery(
-        'SELECT 1 FROM ${DatabaseTables.tableDocuments} WHERE doc_number = ? LIMIT 1',
-        [finalDocNumber],
-      );
-      if (duplicateCheck.isNotEmpty) {
-        final freshNum = await _docRepo.generateNextDocNumber('challan');
-        finalDocNumber = freshNum;
-      }
 
       final item = DocumentItem(
         itemName: lang.isHindi ? 'सूरत चालान पर्ची' : 'Challan Slip',
@@ -997,9 +1002,9 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
 
           const SizedBox(height: 14),
 
-          // Field 2: Challan / Slip Number (Handwritten PO/Challan No.)
+          // Field 2: Challan / Slip Number (Manual entry)
           Text(
-            lang.isHindi ? 'चालान नंबर' : 'Challan Number',
+            lang.isHindi ? 'चालान नंबर *' : 'Challan Number *',
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF1E293B)),
           ),
           const SizedBox(height: 7),

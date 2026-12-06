@@ -39,7 +39,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
 
   List<Party> _parties = [];
   Party? _selectedParty;
-  String _docNumber = '';
+  final TextEditingController _challanNumberController = TextEditingController();
   DateTime _docDate = DateTime.now();
   final TextEditingController _notesController = TextEditingController();
 
@@ -108,7 +108,6 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
   Future<void> _initData() async {
     setState(() => _isLoading = true);
     final parties = await _partyRepo.getAllParties();
-    final nextNum = await _docRepo.generateNextDocNumber('challan');
 
     Party? matched;
     if (widget.initialPartyId != null) {
@@ -122,7 +121,6 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
       setState(() {
         _parties = parties;
         _selectedParty = matched;
-        _docNumber = nextNum;
         _isLoading = false;
       });
     }
@@ -130,6 +128,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
 
   @override
   void dispose() {
+    _challanNumberController.dispose();
     _notesController.dispose();
     for (final it in _items) {
       it.dispose();
@@ -161,6 +160,35 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
       return;
     }
 
+    final manualChallanNum = _challanNumberController.text.trim();
+    if (manualChallanNum.isEmpty) {
+      final lang = Provider.of<LanguageProvider>(context, listen: false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(lang.tr(en: 'Please enter Challan Number', hi: 'कृपया चालान नंबर दर्ज करें')),
+          backgroundColor: AppColors.payableRed,
+        ),
+      );
+      return;
+    }
+
+    // Ensure manual challan number is not already used
+    final existingDocs = await _docRepo.getDocuments();
+    if (existingDocs.any((d) => d.docNumber.trim().toLowerCase() == manualChallanNum.toLowerCase())) {
+      if (!mounted) return;
+      final lang = Provider.of<LanguageProvider>(context, listen: false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(lang.tr(
+            en: 'Challan #$manualChallanNum already exists! Please enter a different number.',
+            hi: 'चालान नंबर #$manualChallanNum पहले से मौजूद है! कृपया अलग नंबर डालें।',
+          )),
+          backgroundColor: AppColors.payableRed,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     try {
@@ -175,7 +203,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
           final res = await SupabaseService().uploadImageFile(
             File(_imagePath!),
             folder: 'challan_slips',
-            customName: _docNumber.replaceAll('/', '_'),
+            customName: manualChallanNum.replaceAll('/', '_'),
           );
           if (res.success && res.url != null) {
             _imageUrl = res.url;
@@ -184,7 +212,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
       }
 
       final doc = BusinessDocument(
-        docNumber: _docNumber,
+        docNumber: manualChallanNum,
         docType: 'challan',
         partyId: _selectedParty!.id!,
         partyName: _selectedParty!.name,
@@ -225,8 +253,8 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(lang.tr(
-              en: '✅ Delivery Challan $_docNumber & photo saved and synced to cloud!',
-              hi: '✅ डिलीवरी चालान $_docNumber और फोटो क्लाउड में सुरक्षित हो गया!',
+              en: '✅ Delivery Challan $manualChallanNum & photo saved and synced to cloud!',
+              hi: '✅ डिलीवरी चालान $manualChallanNum और फोटो क्लाउड में सुरक्षित हो गया!',
             )),
             backgroundColor: AppColors.secondaryNavy,
           ),
@@ -277,13 +305,17 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          '${lang.tr(en: 'Challan Number', hi: 'चालान नंबर')}: $_docNumber',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.secondaryNavy),
-                        ),
-                      ],
+                    TextFormField(
+                      controller: _challanNumberController,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.secondaryNavy),
+                      decoration: InputDecoration(
+                        labelText: lang.tr(en: 'Challan Number *', hi: 'चालान नंबर *'),
+                        hintText: lang.tr(en: 'e.g. 101, 205, CH-101', hi: 'उदा. 101, 205, CH-101'),
+                        prefixIcon: const Icon(Icons.tag_rounded, color: AppColors.primaryNavy),
+                      ),
+                      validator: (val) => (val == null || val.trim().isEmpty)
+                          ? lang.tr(en: 'Please enter challan number', hi: 'कृपया चालान नंबर दर्ज करें')
+                          : null,
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<Party>(
@@ -390,7 +422,10 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
               ),
               child: _isSaving
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : Text('Generate Challan $_docNumber', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  : Text(
+                      lang.tr(en: 'Save Challan', hi: 'चालान सुरक्षित करें'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
             ),
           ],
         ),
