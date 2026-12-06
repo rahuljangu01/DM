@@ -17,7 +17,6 @@ import '../../widgets/interactive_slip_viewer.dart';
 import '../bills/bill_detail_screen.dart';
 import '../transactions/payment_entry_screen.dart';
 import 'create_edit_challan_screen.dart';
-import 'convert_challan_dialog.dart';
 
 class ChallansListScreen extends StatefulWidget {
   final DocumentRepository? repository;
@@ -34,6 +33,8 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   bool _isLoading = true;
   String _searchQuery = '';
   String _paymentFilter = 'all'; // 'all', 'paid', 'unpaid'
+  bool _selectionMode = false;
+  final Set<int> _selectedIds = {};
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -85,7 +86,52 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        title: Text(lang.isHindi ? 'डिलीवरी चालान' : 'Delivery Challans'),
+        leading: _selectionMode
+            ? IconButton(
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => setState(() {
+                  _selectionMode = false;
+                  _selectedIds.clear();
+                }),
+              )
+            : null,
+        title: Text(
+          _selectionMode
+              ? '${_selectedIds.length} ${lang.tr(en: 'Selected', hi: 'चुने गए')}'
+              : (lang.isHindi ? 'डिलीवरी चालान' : 'Delivery Challans'),
+        ),
+        actions: _selectionMode
+            ? [
+                IconButton(
+                  tooltip: lang.tr(en: 'Select All / Clear', hi: 'सभी चुनें / हटाएं'),
+                  icon: Icon(
+                    _selectedIds.length == _filteredChallans.where((c) => c.id != null).length && _selectedIds.isNotEmpty
+                        ? Icons.deselect_rounded
+                        : Icons.select_all_rounded,
+                  ),
+                  onPressed: () => _toggleSelectAll(),
+                ),
+                if (_selectedIds.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () => _deleteSelectedChallans(lang),
+                    icon: const Icon(Icons.delete_forever_rounded, color: Color(0xFFFCA5A5), size: 20),
+                    label: Text(
+                      lang.tr(en: 'Delete', hi: 'डिलीट (${_selectedIds.length})'),
+                      style: const TextStyle(color: Color(0xFFFCA5A5), fontWeight: FontWeight.w800),
+                    ),
+                  ),
+              ]
+            : [
+                if (_filteredChallans.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _selectionMode = true),
+                    icon: const Icon(Icons.checklist_rounded, color: AppColors.primaryGold, size: 19),
+                    label: Text(
+                      lang.tr(en: 'Multi Delete', hi: 'कई चुनें'),
+                      style: const TextStyle(color: AppColors.primaryGold, fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+              ],
       ),
       body: Column(
         children: [
@@ -160,12 +206,42 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
           ),
         ],
       ),
-      floatingActionButton: CompactFab(
-        heroTag: 'fab_challans',
-        icon: Icons.add_rounded,
-        label: lang.isHindi ? 'नया चालान' : 'New Challan',
-        onTap: () => _navigateToCreateChallan(),
-      ),
+      bottomNavigationBar: _selectionMode && _selectedIds.isNotEmpty
+          ? SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.delete_forever_rounded, size: 20),
+                  label: Text(
+                    lang.tr(
+                      en: 'Delete ${_selectedIds.length} Selected Challan(s)',
+                      hi: 'चुने गए ${_selectedIds.length} चालान डिलीट करें',
+                    ),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                  onPressed: () => _deleteSelectedChallans(lang),
+                ),
+              ),
+            )
+          : null,
+      floatingActionButton: _selectionMode
+          ? null
+          : CompactFab(
+              heroTag: 'fab_challans',
+              icon: Icons.add_rounded,
+              label: lang.isHindi ? 'नया चालान' : 'New Challan',
+              onTap: () => _navigateToCreateChallan(),
+            ),
     );
   }
 
@@ -190,16 +266,41 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   }
 
   Widget _buildChallanCard(BusinessDocument doc, LanguageProvider lang) {
-    final isConverted = doc.notes != null && doc.notes!.contains('Converted to');
+    final isConverted = doc.isConvertedChallan;
     final isPaid = _isChallanPaid(doc);
-    final isPartial = doc.paymentStatus == 'partial' && doc.remainingBalancePaise > 0;
+    final isPartial = !isPaid && doc.paidAmountPaise > 0 && doc.remainingBalancePaise > 0;
     final hasSlipPhoto = doc.hasImage || (doc.imageBase64 != null && doc.imageBase64!.isNotEmpty);
+    final isSelected = doc.id != null && _selectedIds.contains(doc.id);
 
     return Card(
-      color: AppColors.surfaceWhite,
+      color: isSelected ? const Color(0xFFEFF6FF) : AppColors.surfaceWhite,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isSelected ? AppColors.primaryNavy : Colors.transparent,
+          width: isSelected ? 1.5 : 0,
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        onLongPress: () {
+          if (doc.id == null) return;
+          setState(() {
+            _selectionMode = true;
+            _selectedIds.add(doc.id!);
+          });
+        },
         onTap: () async {
+          if (_selectionMode && doc.id != null) {
+            setState(() {
+              if (isSelected) {
+                _selectedIds.remove(doc.id!);
+              } else {
+                _selectedIds.add(doc.id!);
+              }
+            });
+            return;
+          }
           await Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => BillDetailScreen(documentId: doc.id!)),
           );
@@ -215,6 +316,25 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                 children: [
                   Row(
                     children: [
+                      if (_selectionMode) ...[
+                        Checkbox(
+                          value: isSelected,
+                          visualDensity: VisualDensity.compact,
+                          activeColor: AppColors.primaryNavy,
+                          onChanged: doc.id == null
+                              ? null
+                              : (checked) {
+                                  setState(() {
+                                    if (checked == true) {
+                                      _selectedIds.add(doc.id!);
+                                    } else {
+                                      _selectedIds.remove(doc.id!);
+                                    }
+                                  });
+                                },
+                        ),
+                        const SizedBox(width: 2),
+                      ],
                       Text(
                         doc.docNumber,
                         style: const TextStyle(
@@ -412,32 +532,6 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                         _loadChallans();
                       },
                     ),
-                  if (!isConverted)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primaryNavy,
-                        side: const BorderSide(color: AppColors.primaryNavy),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      ),
-                      icon: const Icon(Icons.receipt_long, size: 15),
-                      label: Text(lang.isHindi ? 'बिल बनाएं' : 'Convert to Bill', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                      onPressed: () async {
-                        final newBillId = await ConvertChallanDialog.show(
-                          context: context,
-                          challan: doc,
-                          repository: _repo,
-                        );
-                        if (newBillId != null) {
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Challan successfully converted to Bill and ledger updated!')),
-                            );
-                          }
-                          _loadChallans();
-                        }
-                      },
-                    ),
                   IconButton(
                     tooltip: lang.tr(en: 'Delete Challan', hi: 'चालान डिलीट करें'),
                     icon: const Icon(Icons.delete_outline_rounded, color: AppColors.payableRed, size: 20),
@@ -476,6 +570,59 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
         ),
       ),
     );
+  }
+
+  void _toggleSelectAll() {
+    final visibleIds = _filteredChallans.map((d) => d.id).whereType<int>().toSet();
+    setState(() {
+      if (_selectedIds.length == visibleIds.length && visibleIds.isNotEmpty) {
+        _selectedIds.clear();
+      } else {
+        _selectedIds
+          ..clear()
+          ..addAll(visibleIds);
+      }
+    });
+  }
+
+  Future<void> _deleteSelectedChallans(LanguageProvider lang) async {
+    final count = _selectedIds.length;
+    if (count == 0) return;
+
+    final confirmed = await ConfirmationDialog.show(
+      context: context,
+      title: lang.tr(en: 'Delete $count Challans?', hi: 'क्या $count चालान डिलीट करें?'),
+      message: lang.tr(
+        en: 'Delete $count selected challans? They will move to Recycle Bin and party balances will update automatically.',
+        hi: 'क्या चुने गए $count चालान डिलीट करने हैं? ये रीसायकल बिन में जाएंगे और पार्टी का हिसाब अपडेट हो जाएगा।',
+      ),
+      confirmText: lang.tr(en: 'Delete All ($count)', hi: 'सभी डिलीट करें ($count)'),
+      isDestructive: true,
+    );
+    if (confirmed != true) return;
+
+    final toDelete = _selectedIds.toList();
+    for (final id in toDelete) {
+      await _repo.deleteDocument(id);
+    }
+
+    if (mounted) {
+      setState(() {
+        _selectionMode = false;
+        _selectedIds.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            lang.tr(
+              en: '$count challans deleted',
+              hi: '$count चालान सफलतापूर्वक डिलीट हो गए',
+            ),
+          ),
+        ),
+      );
+      _loadChallans();
+    }
   }
 
   Future<void> _navigateToCreateChallan() async {

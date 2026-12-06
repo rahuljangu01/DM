@@ -18,6 +18,7 @@ import '../../services/pdf_service.dart';
 import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/interactive_slip_viewer.dart';
 import '../../widgets/upi_qr_dialog.dart';
+import '../challans/convert_challan_dialog.dart';
 import '../transactions/payment_entry_screen.dart';
 
 class BillDetailScreen extends StatefulWidget {
@@ -877,6 +878,42 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
                   ),
                 );
                 if (res == true) _loadDoc();
+              },
+            ),
+          ],
+          if (_doc!.isChallan && !_doc!.isCancelled && !_doc!.isConvertedChallan) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.receipt_long_rounded, size: 17),
+              label: Text(
+                lang.tr(en: 'Convert Challan to Bill', hi: 'चालान को बिल में बदलें (Convert to Bill)'),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primaryNavy,
+                side: const BorderSide(color: AppColors.primaryNavy, width: 1.4),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onPressed: () async {
+                final newBillId = await ConvertChallanDialog.show(
+                  context: context,
+                  challan: _doc!,
+                  repository: _repo,
+                );
+                if (newBillId != null && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        lang.tr(
+                          en: 'Challan converted to Bill successfully!',
+                          hi: 'चालान सफलतापूर्वक बिल में बदल गया!',
+                        ),
+                      ),
+                    ),
+                  );
+                  _loadDoc();
+                }
               },
             ),
           ],
