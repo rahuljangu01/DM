@@ -546,29 +546,9 @@ DM Lace Surat • Surat Textile Market
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        '${entry.quantity} ${entry.unit}',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: entry.shift == 'night' ? const Color(0xFFEDE9FE) : const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          entry.shiftDisplay(lang.isHindi),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: entry.shift == 'night' ? const Color(0xFF6D28D9) : const Color(0xFF0369A1),
-                          ),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    '${entry.quantity} ${entry.unit}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                   ),
                   const SizedBox(height: 2),
                   Text(

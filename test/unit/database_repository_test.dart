@@ -506,8 +506,10 @@ void main() {
     expect(todayDash.todayReceipts, 100.0);
     expect(todayDash.cashBalance, -900.0); // Exact 100 - 1000, never 40.0!
     expect(todayDash.bankBalance, 0.0);
+    expect(todayDash.totalPayables, 0.0); // Advance payment is not unpaid Supplier Dues!
     expect(allDash.cashBalance, -900.0);
     expect(allDash.bankBalance, 0.0);
+    expect(allDash.totalPayables, 0.0);
   });
 
   test('SampleDataSeeder populates rich realistic Surat lace dataset across periods and clears cleanly', () async {

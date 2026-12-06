@@ -92,40 +92,42 @@ class DashboardRepository {
         }
       }
     } else {
-      // Period Receivables: unpaid bills & unconverted challans in period, capped per-party
-      // by that party's actual live net receivable so advances/unlinked receipts don't over-report.
-      final periodRecvRows = await db.rawQuery('''
+      // Period Receivables & Payables: unpaid outward/inward docs in period, capped per-party
+      // by that party's actual live net balance so advances/unlinked payments don't misreport dues.
+      final periodPartyRows = await db.rawQuery('''
         SELECT
           p.id,
           COALESCE(SUM(CASE
             WHEN SUBSTR(d.doc_date, 1, 10) >= ? AND SUBSTR(d.doc_date, 1, 10) <= ?
               AND ${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
-            THEN d.remaining_balance_paise ELSE 0 END), 0) AS period_unpaid_paise,
+            THEN d.remaining_balance_paise ELSE 0 END), 0) AS period_outward_unpaid_paise,
+          COALESCE(SUM(CASE
+            WHEN SUBSTR(d.doc_date, 1, 10) >= ? AND SUBSTR(d.doc_date, 1, 10) <= ?
+              AND ${DatabaseTables.activeInwardDocsWhere('d')} AND d.is_cancelled = 0
+            THEN d.remaining_balance_paise ELSE 0 END), 0) AS period_inward_unpaid_paise,
           ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
         FROM ${DatabaseTables.tableParties} p
         LEFT JOIN ${DatabaseTables.tableDocuments} d ON d.party_id = p.id
         WHERE p.is_archived = 0
         GROUP BY p.id
-      ''', [startFilterDate, todayStr]);
+      ''', [startFilterDate, todayStr, startFilterDate, todayStr]);
 
-      for (final row in periodRecvRows) {
-        final periodUnpaid = (row['period_unpaid_paise'] as num?)?.toInt() ?? 0;
+      for (final row in periodPartyRows) {
+        final periodOutwardUnpaid = (row['period_outward_unpaid_paise'] as num?)?.toInt() ?? 0;
+        final periodInwardUnpaid = (row['period_inward_unpaid_paise'] as num?)?.toInt() ?? 0;
         final liveBal = (row['live_balance_paise'] as num?)?.toInt() ?? 0;
-        if (periodUnpaid > 0 && liveBal > 0) {
-          final due = periodUnpaid < liveBal ? periodUnpaid : liveBal;
+        if (periodOutwardUnpaid > 0 && liveBal > 0) {
+          final due = periodOutwardUnpaid < liveBal ? periodOutwardUnpaid : liveBal;
           totalReceivables += due / 100.0;
           customerCount++;
         }
+        if (periodInwardUnpaid > 0 && liveBal < 0) {
+          final netPayable = -liveBal;
+          final due = periodInwardUnpaid < netPayable ? periodInwardUnpaid : netPayable;
+          totalPayables += due / 100.0;
+          supplierCount++;
+        }
       }
-
-      // B. Payables in period: Supplier payments made/handled in this period
-      final periodPayRes = await db.rawQuery('''
-        SELECT SUM(amount_paise) as total_paid, COUNT(DISTINCT party_id) as supp_cnt
-        FROM ${DatabaseTables.tableTransactions}
-        WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'supplier_payment'
-      ''', [startFilterDate, todayStr]);
-      totalPayables = ((periodPayRes.first['total_paid'] as num?)?.toDouble() ?? 0.0) / 100.0;
-      supplierCount = (periodPayRes.first['supp_cnt'] as num?)?.toInt() ?? 0;
     }
 
     // 4. Cash and Bank Balances for period:
