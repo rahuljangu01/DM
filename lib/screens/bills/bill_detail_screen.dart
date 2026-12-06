@@ -405,6 +405,36 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
     }
   }
 
+  Future<void> _deleteDoc(LanguageProvider lang) async {
+    final confirm = await ConfirmationDialog.show(
+      context: context,
+      title: lang.tr(
+        en: _doc!.isChallan ? 'Delete Challan?' : 'Delete Document?',
+        hi: _doc!.isChallan ? 'चालान डिलीट करें?' : 'बिल डिलीट करें?',
+      ),
+      message: lang.tr(
+        en: 'Are you sure you want to delete ${_doc!.docNumber}?',
+        hi: 'क्या आप वाकई ${_doc!.docNumber} को डिलीट करना चाहते हैं?',
+      ),
+      confirmText: lang.tr(en: 'Delete', hi: 'डिलीट करें'),
+      isDestructive: true,
+    );
+    if (confirm == true) {
+      await _repo.deleteDocument(widget.documentId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(lang.tr(
+              en: '${_doc!.docNumber} deleted',
+              hi: '${_doc!.docNumber} डिलीट हो गया',
+            )),
+          ),
+        );
+        Navigator.of(context).pop(true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = context.watch<LanguageProvider>();
@@ -440,8 +470,25 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
               icon: const Icon(Icons.more_vert, color: AppColors.goldLight),
               onSelected: (val) {
                 if (val == 'cancel') _cancelBill();
+                if (val == 'delete') _deleteDoc(lang);
               },
               itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.delete_outline_rounded, color: AppColors.payableRed, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        lang.tr(
+                          en: _doc!.isChallan ? 'Delete Challan' : 'Delete Bill',
+                          hi: _doc!.isChallan ? 'चालान डिलीट करें' : 'बिल डिलीट करें',
+                        ),
+                        style: const TextStyle(color: AppColors.payableRed, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'cancel',
                   child: Row(

@@ -12,6 +12,7 @@ import '../../core/utils/share_helper.dart';
 import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
 import '../../services/realtime_session_service.dart';
+import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
 import '../../widgets/interactive_slip_viewer.dart';
@@ -839,6 +840,43 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
                           ),
                         ),
                       ],
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () async {
+                          final confirm = await ConfirmationDialog.show(
+                            context: context,
+                            title: lang.tr(
+                              en: doc.isChallan ? 'Delete Challan?' : 'Delete Bill?',
+                              hi: doc.isChallan ? 'चालान डिलीट करें?' : 'बिल डिलीट करें?',
+                            ),
+                            message: lang.tr(
+                              en: 'Are you sure you want to delete #${doc.docNumber}?',
+                              hi: 'क्या आप वाकई #${doc.docNumber} को डिलीट करना चाहते हैं?',
+                            ),
+                            confirmText: lang.tr(en: 'Delete', hi: 'डिलीट करें'),
+                            isDestructive: true,
+                          );
+                          if (confirm == true && doc.id != null) {
+                            await _repo.deleteDocument(doc.id!);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(lang.tr(
+                                    en: '#${doc.docNumber} deleted',
+                                    hi: '#${doc.docNumber} डिलीट हो गया',
+                                  )),
+                                ),
+                              );
+                            }
+                            _loadDocuments();
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(6),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.payableRed),
+                        ),
+                      ),
                     ],
                   ),
                 ],

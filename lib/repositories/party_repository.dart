@@ -324,12 +324,18 @@ class PartyRepository {
       final date = doc['doc_date'] as String;
 
       if (docType == 'challan') {
+        final paidAmt = (doc['paid_amount_paise'] as num?)?.toInt() ?? 0;
+        final remAmt = (doc['remaining_balance_paise'] as num?)?.toInt() ?? total;
         ledger.add({
           'date': date,
-          'description': 'Delivery Challan: $docNum (Material Dispatch)',
+          'description': 'Delivery Challan: $docNum',
           'type': 'challan',
           'debit_paise': 0,
           'credit_paise': 0,
+          'challan_amount_paise': total,
+          'paid_amount_paise': paidAmt,
+          'remaining_balance_paise': remAmt,
+          'payment_status': doc['payment_status'] as String? ?? 'unpaid',
           'ref_doc': docNum,
           'is_challan': true,
         });

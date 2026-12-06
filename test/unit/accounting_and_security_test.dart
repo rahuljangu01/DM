@@ -301,5 +301,15 @@ void main() {
     expect(challan?.paymentStatus, 'paid');
     expect(challan?.paidAmountPaise, 50000);
     expect(challan?.remainingBalancePaise, 0);
+
+    // Party ledger should include challan amount details, and deleteDocument should remove it cleanly
+    final ledger = await partyRepo.getPartyLedger(custId);
+    final challanEntry = ledger.firstWhere((e) => e['is_challan'] == true);
+    expect(challanEntry['challan_amount_paise'], 50000);
+
+    await docRepo.deleteDocument(challanId);
+    expect(await docRepo.getDocumentById(challanId), isNull);
+    final remainingChallans = await docRepo.getDocuments(docType: 'challan', partyId: custId);
+    expect(remainingChallans, isEmpty);
   });
 }

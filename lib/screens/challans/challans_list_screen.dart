@@ -10,6 +10,7 @@ import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
 import '../../services/realtime_session_service.dart';
 import '../../widgets/badge_chip.dart';
+import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
 import '../../widgets/interactive_slip_viewer.dart';
@@ -438,6 +439,37 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                         }
                       },
                     ),
+                  IconButton(
+                    tooltip: lang.tr(en: 'Delete Challan', hi: 'चालान डिलीट करें'),
+                    icon: const Icon(Icons.delete_outline_rounded, color: AppColors.payableRed, size: 20),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final confirm = await ConfirmationDialog.show(
+                        context: context,
+                        title: lang.tr(en: 'Delete Challan?', hi: 'चालान डिलीट करें?'),
+                        message: lang.tr(
+                          en: 'Are you sure you want to delete Challan #${doc.docNumber}?',
+                          hi: 'क्या आप वाकई चालान #${doc.docNumber} को हटाना चाहते हैं?',
+                        ),
+                        confirmText: lang.tr(en: 'Delete', hi: 'डिलीट करें'),
+                        isDestructive: true,
+                      );
+                      if (confirm == true && doc.id != null) {
+                        await _repo.deleteDocument(doc.id!);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(lang.tr(
+                                en: 'Challan #${doc.docNumber} deleted',
+                                hi: 'चालान #${doc.docNumber} डिलीट हो गया',
+                              )),
+                            ),
+                          );
+                        }
+                        _loadChallans();
+                      }
+                    },
+                  ),
                 ],
               ),
             ],

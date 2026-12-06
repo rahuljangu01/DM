@@ -462,12 +462,69 @@ class DocumentRepository {
 
     // Archive in Supabase cloud "deleted_records" table with 🔴 DELETED indicator!
     SupabaseService().archiveDeletedRecord(
-      entityType: 'bill',
+      entityType: doc.isChallan ? 'challan' : 'bill',
       entityId: docId,
       title: doc.docNumber,
       subtitle: '₹${(doc.grandTotalPaise / 100).toStringAsFixed(2)}',
       data: doc.toMap(),
     ).catchError((_) => false);
+
+    await _partyRepo.recalculatePartyBalance(doc.partyId);
+  }
+
+  /// Permanently delete a challan or bill locally (archiving to Recycle Bin & Supabase)
+  Future<void> deleteDocument(int docId) async {
+    final doc = await getDocumentById(docId);
+    if (doc == null) return;
+
+    final db = await _dbHelper.database;
+
+    // Reverse inventory stock if not converted from challan and not already cancelled
+    if (!doc.isConvertedFromChallan && !doc.isCancelled) {
+      for (final item in doc.items) {
+        if (item.inventoryItemId != null) {
+          await db.rawUpdate(
+            'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock + ?, sales_quantity = sales_quantity - ? WHERE id = ?',
+            [item.quantity, item.quantity, item.inventoryItemId],
+          );
+        }
+      }
+    }
+
+    await db.insert(
+      DatabaseTables.tableDeletedRecords,
+      {
+        'entity_type': doc.isChallan ? 'challan' : 'bill',
+        'entity_id': docId,
+        'title': doc.docNumber,
+        'subtitle': '₹${(doc.grandTotalPaise / 100).toStringAsFixed(2)} • ${doc.docType.toUpperCase()}',
+        'details_json': jsonEncode(doc.toMap()),
+        'deleted_at': DateTime.now().toIso8601String(),
+        'is_restored': 0,
+      },
+    );
+
+    SupabaseService().archiveDeletedRecord(
+      entityType: doc.isChallan ? 'challan' : 'bill',
+      entityId: docId,
+      title: doc.docNumber,
+      subtitle: '₹${(doc.grandTotalPaise / 100).toStringAsFixed(2)}',
+      data: doc.toMap(),
+    ).catchError((_) => false);
+
+    await db.delete(
+      DatabaseTables.tableDocuments,
+      where: 'id = ?',
+      whereArgs: [docId],
+    );
+
+    await db.insert(DatabaseTables.tableAuditLogs, {
+      'entity_type': 'BILL',
+      'entity_id': docId,
+      'action': 'DELETE',
+      'details': 'Deleted ${doc.docType.toUpperCase()} ${doc.docNumber}',
+      'created_at': DateTime.now().toIso8601String(),
+    });
 
     await _partyRepo.recalculatePartyBalance(doc.partyId);
   }
