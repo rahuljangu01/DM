@@ -372,7 +372,7 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
 
       final doc = BusinessDocument(
         docNumber: finalDocNumber,
-        docType: _tradeType == 'purchase' ? 'purchase_bill' : 'challan',
+        docType: 'challan',
         tradeType: _tradeType,
         partyId: partyToUse.id!,
         partyName: partyToUse.name,
@@ -764,9 +764,9 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      lang.isHindi ? 'माल दिया' : 'Sales',
+                      lang.isHindi ? '✨ लेस / होलसेल' : 'Lace / Wholeseller',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w900,
                         color: _tradeType == 'sale' ? const Color(0xFFFDE047) : const Color(0xFF64748B),
                       ),
@@ -817,9 +817,9 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      lang.isHindi ? 'माल आया' : 'Purchases',
+                      lang.isHindi ? '🧶 कच्चा माल खरीद' : 'Kacha Maal (In)',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w900,
                         color: _tradeType == 'purchase' ? const Color(0xFF38BDF8) : const Color(0xFF64748B),
                       ),

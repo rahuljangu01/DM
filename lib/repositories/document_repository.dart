@@ -166,10 +166,13 @@ class DocumentRepository {
           // If challan, dispatch stock movement
           // If invoice/bill converted from challan, DO NOT reduce stock again!
           if (!doc.isConvertedFromChallan) {
+            final isPurchaseDoc = doc.isPurchase;
             await txn.insert(DatabaseTables.tableStockMovements, {
               'item_id': item.inventoryItemId,
               'movement_date': doc.docDate,
-              'movement_type': doc.isChallan ? 'challan_dispatch' : 'sale',
+              'movement_type': isPurchaseDoc
+                  ? (doc.isChallan ? 'challan_inward' : 'purchase')
+                  : (doc.isChallan ? 'challan_dispatch' : 'sale'),
               'quantity': item.quantity,
               'unit_rate_paise': item.ratePaise,
               'reference_doc_id': insertedDocId,
@@ -177,11 +180,18 @@ class DocumentRepository {
               'created_at': DateTime.now().toIso8601String(),
             });
 
-            // Update item current stock
-            await txn.rawUpdate(
-              'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock - ?, sales_quantity = sales_quantity + ? WHERE id = ?',
-              [item.quantity, item.quantity, item.inventoryItemId],
-            );
+            // Purchase increases stock; outward sale/challan reduces stock
+            if (isPurchaseDoc) {
+              await txn.rawUpdate(
+                'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock + ?, purchase_quantity = purchase_quantity + ? WHERE id = ?',
+                [item.quantity, item.quantity, item.inventoryItemId],
+              );
+            } else {
+              await txn.rawUpdate(
+                'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock - ?, sales_quantity = sales_quantity + ? WHERE id = ?',
+                [item.quantity, item.quantity, item.inventoryItemId],
+              );
+            }
           }
         }
       }
@@ -411,11 +421,13 @@ class DocumentRepository {
     if (original == null) throw Exception('Original challan not found');
     if (!original.isChallan) throw Exception('Document is not a delivery challan');
 
-    final newDocNumber = await generateNextDocNumber(targetDocType);
+    final effectiveTargetType = original.isPurchase ? 'purchase_bill' : targetDocType;
+    final newDocNumber = await generateNextDocNumber(effectiveTargetType);
 
     final convertedDoc = BusinessDocument(
       docNumber: newDocNumber,
-      docType: targetDocType,
+      docType: effectiveTargetType,
+      tradeType: original.tradeType,
       partyId: original.partyId,
       docDate: DateTime.now().toIso8601String().substring(0, 10),
       dueDate: original.dueDate,
@@ -504,10 +516,17 @@ class DocumentRepository {
     if (!doc.isConvertedFromChallan) {
       for (final item in doc.items) {
         if (item.inventoryItemId != null) {
-          await db.rawUpdate(
-            'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock + ?, sales_quantity = sales_quantity - ? WHERE id = ?',
-            [item.quantity, item.quantity, item.inventoryItemId],
-          );
+          if (doc.isPurchase) {
+            await db.rawUpdate(
+              'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock - ?, purchase_quantity = purchase_quantity - ? WHERE id = ?',
+              [item.quantity, item.quantity, item.inventoryItemId],
+            );
+          } else {
+            await db.rawUpdate(
+              'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock + ?, sales_quantity = sales_quantity - ? WHERE id = ?',
+              [item.quantity, item.quantity, item.inventoryItemId],
+            );
+          }
         }
       }
     }
@@ -558,10 +577,17 @@ class DocumentRepository {
     if (!doc.isConvertedFromChallan && !doc.isCancelled) {
       for (final item in doc.items) {
         if (item.inventoryItemId != null) {
-          await db.rawUpdate(
-            'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock + ?, sales_quantity = sales_quantity - ? WHERE id = ?',
-            [item.quantity, item.quantity, item.inventoryItemId],
-          );
+          if (doc.isPurchase) {
+            await db.rawUpdate(
+              'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock - ?, purchase_quantity = purchase_quantity - ? WHERE id = ?',
+              [item.quantity, item.quantity, item.inventoryItemId],
+            );
+          } else {
+            await db.rawUpdate(
+              'UPDATE ${DatabaseTables.tableInventoryItems} SET current_stock = current_stock + ?, sales_quantity = sales_quantity - ? WHERE id = ?',
+              [item.quantity, item.quantity, item.inventoryItemId],
+            );
+          }
         }
       }
     }

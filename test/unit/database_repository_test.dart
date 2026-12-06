@@ -401,6 +401,58 @@ void main() {
     expect(reusedId, isPositive);
   });
 
+  test('Both Challan types (Kacha Maal purchase vs Wholeseller lace sale) track Payables and Receivables accurately', () async {
+    final supplierId = await partyRepo.insertParty(Party(name: 'Zari Raw Supplier', type: 'supplier'));
+    final wholesellerId = await partyRepo.insertParty(Party(name: 'Surat Wholeseller', type: 'customer'));
+
+    // 1. Kacha Maal Purchase Challan (₹ 12,000) -> increases Payable (negative balance)
+    final kmId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'KM-101',
+        docType: 'challan',
+        tradeType: 'purchase',
+        partyId: supplierId,
+        docDate: DateTime.now().toIso8601String().substring(0, 10),
+        items: [DocumentItem(itemName: 'Raw Zari Thread', quantity: 10, unit: 'Pcs', ratePaise: 120000)],
+      ),
+    );
+
+    // 2. Lace / Wholeseller Sale Challan (₹ 30,000) -> increases Receivable (positive balance)
+    await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'WH-201',
+        docType: 'challan',
+        tradeType: 'sale',
+        partyId: wholesellerId,
+        docDate: DateTime.now().toIso8601String().substring(0, 10),
+        items: [DocumentItem(itemName: 'Finished Gold Lace', quantity: 30, unit: 'Pcs', ratePaise: 100000)],
+      ),
+    );
+
+    expect((await partyRepo.getPartyById(supplierId))?.currentBalanceRupees, -12000.0);
+    expect((await partyRepo.getPartyById(wholesellerId))?.currentBalanceRupees, 30000.0);
+
+    final dash = await dashboardRepo.getDashboardSummary(period: 'all');
+    expect(dash.totalReceivables, 30000.0);
+    expect(dash.totalPayables, 12000.0);
+    expect(dash.todaySales, 30000.0);
+
+    // Pay ₹ 5,000 against Kacha Maal Challan -> ₹ 7,000 payable left
+    await txRepo.insertTransaction(
+      BusinessTransaction(
+        transactionDate: DateTime.now().toIso8601String().substring(0, 10),
+        partyId: supplierId,
+        transactionType: 'supplier_payment',
+        amountPaise: 500000,
+        paymentMethod: 'cash',
+        relatedDocId: kmId,
+      ),
+      allocatedDocId: kmId,
+    );
+    expect((await partyRepo.getPartyById(supplierId))?.currentBalanceRupees, -7000.0);
+    expect((await docRepo.getDocumentById(kmId))?.remainingBalanceRupees, 7000.0);
+  });
+
   test('Cash and Bank transfers preserve total liquid funds without creating fake income/expense', () async {
     // Initial capital of ₹ 1,00,000 into Bank
     await txRepo.insertTransaction(BusinessTransaction(

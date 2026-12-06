@@ -1042,7 +1042,7 @@ Thank You! • DM Lace Surat
       MaterialPageRoute(
         builder: (_) => PaymentEntryScreen(
           initialPartyId: _party!.id,
-          initialTxType: 'customer_receipt',
+          initialTxType: c.isPurchase ? 'supplier_payment' : 'customer_receipt',
           initialRelatedDocId: c.id,
           lockTxType: true,
           initialAmountRupees: c.remainingBalancePaise > 0
@@ -1109,7 +1109,25 @@ Thank You! • DM Lace Surat
                     '#${c.docNumber}',
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.primaryNavy),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: c.isPurchase ? const Color(0xFFCCFBF1) : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      c.isPurchase
+                          ? lang.tr(en: 'Kacha Maal', hi: 'कच्चा माल')
+                          : lang.tr(en: 'Wholeseller', hi: 'होलसेल'),
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: c.isPurchase ? const Color(0xFF0F766E) : const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   Text(
                     DateFormatter.format(DateFormatter.parse(c.docDate)),
                     style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
@@ -1183,7 +1201,9 @@ Thank You! • DM Lace Surat
                       ),
                       icon: const Icon(Icons.payments_rounded, size: 14),
                       label: Text(
-                        lang.tr(en: 'Pay', hi: 'पेमेंट लें'),
+                        c.isPurchase
+                            ? lang.tr(en: 'Pay', hi: 'पेमेंट दें')
+                            : lang.tr(en: 'Receive', hi: 'पेमेंट लें'),
                         style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
                       ),
                       onPressed: () => _payChallan(c),

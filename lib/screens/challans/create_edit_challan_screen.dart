@@ -19,12 +19,14 @@ import '../../widgets/searchable_party_selector.dart';
 
 class CreateEditChallanScreen extends StatefulWidget {
   final int? initialPartyId;
+  final String? initialTradeType;
   final DocumentRepository? docRepository;
   final PartyRepository? partyRepository;
 
   const CreateEditChallanScreen({
     super.key,
     this.initialPartyId,
+    this.initialTradeType,
     this.docRepository,
     this.partyRepository,
   });
@@ -41,6 +43,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
   List<Party> _parties = [];
   Set<String> _existingDocNumbers = {};
   Party? _selectedParty;
+  String _tradeType = 'sale'; // 'sale' = लेस / होलसेलर चालान, 'purchase' = कच्चा माल खरीद चालान
   final TextEditingController _challanNumberController = TextEditingController();
   DateTime _docDate = DateTime.now();
   final TextEditingController _notesController = TextEditingController();
@@ -104,6 +107,9 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
     super.initState();
     _docRepo = widget.docRepository ?? DocumentRepository();
     _partyRepo = widget.partyRepository ?? PartyRepository();
+    if (widget.initialTradeType == 'purchase' || widget.initialTradeType == 'sale') {
+      _tradeType = widget.initialTradeType!;
+    }
     _initData();
   }
 
@@ -218,6 +224,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
       final doc = BusinessDocument(
         docNumber: manualChallanNum,
         docType: 'challan',
+        tradeType: _tradeType,
         partyId: _selectedParty!.id!,
         partyName: _selectedParty!.name,
         docDate: DateFormatter.toIso(_docDate).substring(0, 10),
@@ -297,6 +304,11 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
         child: ListView(
           padding: const EdgeInsets.all(14),
           children: [
+            // 2-Type Challan Selector Card
+            _buildChallanTypeCard(lang),
+
+            const SizedBox(height: 12),
+
             // Slip Photo Section
             _buildPhotoSection(lang),
 
@@ -336,9 +348,11 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
                     SearchablePartySelector(
                       selectedParty: _selectedParty,
                       parties: _parties,
-                      labelText: lang.tr(en: 'Select Customer *', hi: 'ग्राहक चुनें *'),
-                      searchHintText: lang.tr(en: 'Search customer name or phone...', hi: 'ग्राहक का नाम या मोबाइल खोजें...'),
-                      emptyText: lang.tr(en: 'No matching customer found', hi: 'कोई ग्राहक नहीं मिला'),
+                      labelText: _tradeType == 'purchase'
+                          ? lang.tr(en: 'Select Kacha Maal Supplier / Party *', hi: 'कच्चा माल सप्लायर / पार्टी चुनें *')
+                          : lang.tr(en: 'Select Wholeseller / Customer *', hi: 'होलसेलर / ग्राहक चुनें *'),
+                      searchHintText: lang.tr(en: 'Search party name or mobile...', hi: 'पार्टी का नाम या मोबाइल खोजें...'),
+                      emptyText: lang.tr(en: 'No matching party found', hi: 'कोई पार्टी नहीं मिली'),
                       onSelected: (val) => setState(() => _selectedParty = val),
                       validator: (val) => val == null ? lang.tr(en: 'Please select party', hi: 'ग्राहक चुनें') : null,
                     ),
@@ -431,12 +445,98 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
               child: _isSaving
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                   : Text(
-                      lang.tr(en: 'Save Challan', hi: 'चालान सुरक्षित करें'),
+                      _tradeType == 'purchase'
+                          ? lang.tr(en: 'Save Kacha Maal Challan', hi: 'कच्चा माल चालान सेव करें')
+                          : lang.tr(en: 'Save Wholeseller Lace Challan', hi: 'होलसेल लेस चालान सेव करें'),
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildChallanTypeCard(LanguageProvider lang) {
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _tradeType = 'sale'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                decoration: BoxDecoration(
+                  color: _tradeType == 'sale' ? AppColors.primaryNavy : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      lang.tr(en: '✨ Lace / Wholeseller', hi: '✨ लेस तैयार / होलसेल'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: _tradeType == 'sale' ? AppColors.primaryGold : const Color(0xFF475569),
+                      ),
+                    ),
+                    Text(
+                      lang.tr(en: 'Goods Sold / Receivable', hi: 'होलसेलर चालान (लेना)'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: _tradeType == 'sale' ? Colors.white70 : const Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _tradeType = 'purchase'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                decoration: BoxDecoration(
+                  color: _tradeType == 'purchase' ? const Color(0xFF0F766E) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      lang.tr(en: '🧶 Kacha Maal (In)', hi: '🧶 कच्चा माल खरीद'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: _tradeType == 'purchase' ? Colors.white : const Color(0xFF475569),
+                      ),
+                    ),
+                    Text(
+                      lang.tr(en: 'Raw Material / Payable', hi: 'कच्चा माल चालान (देना)'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: _tradeType == 'purchase' ? Colors.white70 : const Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -245,11 +245,11 @@ class PartyRepository {
     ''', [partyId]);
     final billedSales = (billTotalResult.first['total'] as num?)?.toInt() ?? 0;
 
-    // Total purchase bills from suppliers (increases payable)
+    // Total inward purchase bills & unconverted Kacha Maal challans (increases payable)
     final purchaseTotalResult = await db.rawQuery('''
       SELECT SUM(grand_total_paise) as total
       FROM ${DatabaseTables.tableDocuments}
-      WHERE party_id = ? AND doc_type = 'purchase_bill' AND is_cancelled = 0
+      WHERE party_id = ? AND ${DatabaseTables.activeInwardDocsWhere()} AND is_cancelled = 0
     ''', [partyId]);
     final billedPurchases = (purchaseTotalResult.first['total'] as num?)?.toInt() ?? 0;
 
@@ -338,6 +338,8 @@ class PartyRepository {
 
       if (docType == 'challan') {
         final notes = doc['notes'] as String? ?? '';
+        final tradeType = (doc['trade_type'] as String?) ?? 'sale';
+        final isPurchaseChallan = tradeType == 'purchase';
         final isConverted = notes.contains('[Converted to') ||
             (docId > 0 && convertedChallanIds.contains(docId));
         final paidAmt = (doc['paid_amount_paise'] as num?)?.toInt() ?? 0;
@@ -347,17 +349,18 @@ class PartyRepository {
           'sort_rank': 1,
           'sort_id': docId,
           'date': date,
-          'description': isConverted
-              ? 'Delivery Challan (Converted): $docNum'
-              : 'Delivery Challan: $docNum',
-          'type': isConverted ? 'challan_converted' : 'debit',
-          'debit_paise': isConverted ? 0 : total,
-          'credit_paise': 0,
+          'description': isPurchaseChallan
+              ? (isConverted ? 'Kacha Maal Challan (Converted): $docNum' : 'Kacha Maal Challan (In): $docNum')
+              : (isConverted ? 'Lace / Wholeseller Challan (Converted): $docNum' : 'Lace / Wholeseller Challan: $docNum'),
+          'type': isConverted ? 'challan_converted' : (isPurchaseChallan ? 'credit' : 'debit'),
+          'debit_paise': (isConverted || isPurchaseChallan) ? 0 : total,
+          'credit_paise': (!isConverted && isPurchaseChallan) ? total : 0,
           'challan_amount_paise': total,
           'paid_amount_paise': paidAmt,
           'remaining_balance_paise': isConverted ? 0 : remAmt,
           'payment_status': doc['payment_status'] as String? ?? 'unpaid',
           'ref_doc': docNum,
+          'trade_type': tradeType,
           'is_challan': true,
           'is_converted': isConverted,
         });

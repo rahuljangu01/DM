@@ -79,11 +79,11 @@ class _DueTrackingScreenState extends State<DueTrackingScreen> {
       final shopPhone = settings['shop_phone'] ?? '';
       final shopUpi = settings['shop_upi'] ?? '';
 
-      // 3. Unpaid & Partial bills and active unconverted challans
+      // 3. Unpaid & Partial customer bills and active outward challans
       final unpaid = await _repo.getDocuments(status: 'unpaid');
       final partial = await _repo.getDocuments(status: 'partial');
       final combined = [...unpaid, ...partial]
-          .where((d) => !d.isCancelled && !d.isConvertedChallan)
+          .where((d) => !d.isCancelled && !d.isConvertedChallan && !d.isPurchase)
           .toList();
 
       if (mounted) {

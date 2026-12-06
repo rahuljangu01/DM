@@ -33,6 +33,7 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   bool _isLoading = true;
   String _searchQuery = '';
   String _paymentFilter = 'all'; // 'all', 'paid', 'unpaid'
+  String _tradeFilter = 'all'; // 'all', 'sale' (wholeseller), 'purchase' (kacha maal)
   bool _selectionMode = false;
   final Set<int> _selectedIds = {};
   final TextEditingController _searchController = TextEditingController();
@@ -57,12 +58,18 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   }
 
   List<BusinessDocument> get _filteredChallans {
-    if (_paymentFilter == 'paid') {
-      return _challans.where(_isChallanPaid).toList();
-    } else if (_paymentFilter == 'unpaid') {
-      return _challans.where((d) => !_isChallanPaid(d) && !d.isCancelled).toList();
+    Iterable<BusinessDocument> list = _challans;
+    if (_tradeFilter == 'purchase') {
+      list = list.where((d) => d.isPurchase);
+    } else if (_tradeFilter == 'sale') {
+      list = list.where((d) => !d.isPurchase);
     }
-    return _challans;
+    if (_paymentFilter == 'paid') {
+      list = list.where(_isChallanPaid);
+    } else if (_paymentFilter == 'unpaid') {
+      list = list.where((d) => !_isChallanPaid(d) && !d.isCancelled);
+    }
+    return list.toList();
   }
 
   Future<void> _loadChallans() async {
@@ -166,6 +173,19 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                   },
                 ),
                 const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildTradeChip('all', lang.tr(en: 'All Types', hi: 'सभी चालान')),
+                      const SizedBox(width: 6),
+                      _buildTradeChip('sale', lang.tr(en: '✨ Lace / Wholeseller', hi: '✨ लेस / होलसेल')),
+                      const SizedBox(width: 6),
+                      _buildTradeChip('purchase', lang.tr(en: '🧶 Kacha Maal (In)', hi: '🧶 कच्चा माल खरीद')),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
                 Row(
                   children: [
                     _buildFilterChip('all', lang.tr(en: 'All', hi: 'सभी')),
@@ -247,9 +267,12 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   }
 
   Widget _buildChallanSummaryStrip(LanguageProvider lang) {
-    final active = _challans.where((d) => !d.isCancelled && !d.isConvertedChallan).toList();
+    final active = _filteredChallans.where((d) => !d.isCancelled && !d.isConvertedChallan).toList();
     final totalPaise = active.fold<int>(0, (sum, d) => sum + d.grandTotalPaise);
     final duePaise = active.fold<int>(0, (sum, d) => sum + d.remainingBalancePaise);
+    final dueLabel = _tradeFilter == 'purchase'
+        ? lang.tr(en: 'Payable Due', hi: 'कच्चा माल बाकी')
+        : lang.tr(en: 'Pending Due', hi: 'बाकी लेना');
     return Container(
       width: double.infinity,
       color: AppColors.primaryNavy,
@@ -272,13 +295,34 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
           ),
           Expanded(
             child: _buildSummaryCell(
-              lang.tr(en: 'Pending Due', hi: 'बाकी लेना'),
+              dueLabel,
               CurrencyFormatter.formatPaise(duePaise, showDecimals: false),
               duePaise > 0 ? const Color(0xFFFCA5A5) : const Color(0xFF86EFAC),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildTradeChip(String id, String label) {
+    final selected = _tradeFilter == id;
+    final activeColor = id == 'purchase' ? const Color(0xFF0F766E) : AppColors.primaryNavy;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w800,
+          color: selected ? Colors.white : activeColor,
+        ),
+      ),
+      selected: selected,
+      selectedColor: activeColor,
+      backgroundColor: const Color(0xFFF8FAFC),
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => setState(() => _tradeFilter = id),
     );
   }
 
@@ -392,7 +436,23 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      const BadgeChip(label: 'CHALLAN', type: BadgeType.challan),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: doc.isPurchase ? const Color(0xFFCCFBF1) : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          doc.isPurchase
+                              ? lang.tr(en: 'KACHA MAAL', hi: 'कच्चा माल')
+                              : lang.tr(en: 'LACE / WHOLESELLER', hi: 'लेस / होलसेल'),
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: doc.isPurchase ? const Color(0xFF0F766E) : const Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
                       if (hasSlipPhoto) ...[
                         const SizedBox(width: 6),
                         Container(

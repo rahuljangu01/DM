@@ -286,12 +286,22 @@ class DatabaseTables {
     'CREATE INDEX idx_payment_worker ON $tableWorkerPayments (worker_id);',
   ];
 
+  static String _unconvertedChallanClause(String p) =>
+      "(${p}notes IS NULL OR ${p}notes NOT LIKE '%[Converted to%') AND ${p}id NOT IN (SELECT original_challan_id FROM $tableDocuments WHERE original_challan_id IS NOT NULL AND is_cancelled = 0)";
+
   /// Active outward sale/receivable documents:
-  /// Includes Kaccha Bills, Tax Invoices, AND active Delivery Challans that have
-  /// not yet been converted into a Bill/Invoice (prevents double-counting).
+  /// Includes Kaccha Bills, Tax Invoices, AND active outward (Lace/Wholeseller) Delivery Challans
+  /// that have not yet been converted into a Bill/Invoice (prevents double-counting).
   static String activeOutwardDocsWhere([String alias = '']) {
     final p = alias.isEmpty ? '' : '$alias.';
-    return "(${p}doc_type IN ('kaccha_bill', 'tax_invoice') OR (${p}doc_type = 'challan' AND (${p}notes IS NULL OR ${p}notes NOT LIKE '%[Converted to%') AND ${p}id NOT IN (SELECT original_challan_id FROM $tableDocuments WHERE original_challan_id IS NOT NULL AND is_cancelled = 0)))";
+    return "(${p}doc_type IN ('kaccha_bill', 'tax_invoice') OR (${p}doc_type = 'challan' AND COALESCE(${p}trade_type, 'sale') != 'purchase' AND ${_unconvertedChallanClause(p)}))";
+  }
+
+  /// Active inward purchase/payable documents:
+  /// Includes Purchase Bills AND active inward (Kacha Maal) Delivery Challans.
+  static String activeInwardDocsWhere([String alias = '']) {
+    final p = alias.isEmpty ? '' : '$alias.';
+    return "(${p}doc_type = 'purchase_bill' OR (${p}doc_type = 'challan' AND ${p}trade_type = 'purchase' AND ${_unconvertedChallanClause(p)}))";
   }
 
   /// Live net balance SQL expression (in paise) for a party row aliased/named [partyRef].
@@ -307,7 +317,7 @@ class DatabaseTables {
       - COALESCE((
           SELECT SUM(d.grand_total_paise)
           FROM $tableDocuments d
-          WHERE d.party_id = $partyRef.id AND d.doc_type = 'purchase_bill' AND d.is_cancelled = 0
+          WHERE d.party_id = $partyRef.id AND ${activeInwardDocsWhere('d')} AND d.is_cancelled = 0
         ), 0)
       - COALESCE((
           SELECT SUM(t.amount_paise)
