@@ -88,11 +88,11 @@ class AuditReportService {
       title = range['periodTitle'] as String;
     }
 
-    // 1. Sales Documents in Period
+    // 1. Sales Documents in Period (Bills + unconverted Delivery Challans)
     final salesRes = await db.rawQuery('''
       SELECT COUNT(*) as doc_count, COALESCE(SUM(grand_total_paise), 0) as total_sales
       FROM ${DatabaseTables.tableDocuments}
-      WHERE doc_date >= ? AND doc_date <= ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+      WHERE SUBSTR(doc_date, 1, 10) >= ? AND SUBSTR(doc_date, 1, 10) <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
     ''', [start, end]);
 
     final totalSalesCount = (salesRes.first['doc_count'] as num?)?.toInt() ?? 0;
@@ -104,9 +104,9 @@ class AuditReportService {
         COALESCE(SUM(amount_paise), 0) as total_receipts,
         COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN amount_paise ELSE 0 END), 0) as cash_receipts,
         COALESCE(SUM(CASE WHEN payment_method = 'upi' THEN amount_paise ELSE 0 END), 0) as upi_receipts,
-        COALESCE(SUM(CASE WHEN payment_method IN ('bank_transfer', 'cheque') THEN amount_paise ELSE 0 END), 0) as bank_receipts
+        COALESCE(SUM(CASE WHEN payment_method IN ('bank_transfer', 'bank', 'cheque') THEN amount_paise ELSE 0 END), 0) as bank_receipts
       FROM ${DatabaseTables.tableTransactions}
-      WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'customer_receipt'
+      WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'customer_receipt'
     ''', [start, end]);
 
     final totalReceiptsPaise = (receiptsRes.first['total_receipts'] as num?)?.toInt() ?? 0;
@@ -117,14 +117,14 @@ class AuditReportService {
     final paymentsRes = await db.rawQuery('''
       SELECT COALESCE(SUM(amount_paise), 0) as total_payments
       FROM ${DatabaseTables.tableTransactions}
-      WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'supplier_payment'
+      WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'supplier_payment'
     ''', [start, end]);
     final totalPaymentsPaise = (paymentsRes.first['total_payments'] as num?)?.toInt() ?? 0;
 
     final expensesRes = await db.rawQuery('''
       SELECT COALESCE(SUM(amount_paise), 0) as total_expenses
       FROM ${DatabaseTables.tableTransactions}
-      WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'expense'
+      WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'expense'
     ''', [start, end]);
     final totalExpensesPaise = (expensesRes.first['total_expenses'] as num?)?.toInt() ?? 0;
 
@@ -168,20 +168,25 @@ class AuditReportService {
     ''', [start, end]);
     final totalWorkerAdvancesPaise = (advanceRes.first['total_advance'] as num?)?.toInt() ?? 0;
 
-    // 4. Current Market Outstandings (Top Customers with Balance Due)
+    // 4. Current Market Outstandings (Top Customers with live Balance Due)
     final custDueRes = await db.rawQuery('''
-      SELECT name, phone, current_balance_paise
-      FROM ${DatabaseTables.tableParties}
-      WHERE (type = 'customer' OR type = 'wholesaler' OR type = 'retailer' OR type = 'both')
-        AND is_archived = 0 AND current_balance_paise > 0
-      ORDER BY current_balance_paise DESC
-      LIMIT 10
+      SELECT p.name, p.phone, ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
+      FROM ${DatabaseTables.tableParties} p
+      WHERE (p.type = 'customer' OR p.type = 'wholesaler' OR p.type = 'retailer' OR p.type = 'both')
+        AND p.is_archived = 0
     ''');
-    final topCustomersDue = custDueRes.map((r) => {
-      'name': r['name'] as String,
-      'phone': r['phone'] as String? ?? '-',
-      'balance_rupees': ((r['current_balance_paise'] as num).toDouble()) / 100.0,
-    }).toList();
+    final topCustomersDue = custDueRes
+        .where((r) => ((r['live_balance_paise'] as num?)?.toInt() ?? 0) > 0)
+        .map((r) => {
+              'name': r['name'] as String,
+              'phone': r['phone'] as String? ?? '-',
+              'balance_rupees': ((r['live_balance_paise'] as num).toDouble()) / 100.0,
+            })
+        .toList()
+      ..sort((a, b) => (b['balance_rupees'] as double).compareTo(a['balance_rupees'] as double));
+    if (topCustomersDue.length > 10) {
+      topCustomersDue.removeRange(10, topCustomersDue.length);
+    }
 
     // 5. Detailed Transactions during the 10 Days (Joining tableParties for names)
     final txListRes = await db.rawQuery('''

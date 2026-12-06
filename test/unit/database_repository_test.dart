@@ -306,6 +306,59 @@ void main() {
     expect(allDash.totalReceivables, greaterThanOrEqualTo(monthDash.totalReceivables));
   });
 
+  test('Party ledger sorts Opening first, orders same-day docs before receipts, and closes to exact net balance', () async {
+    final partyId = await partyRepo.insertParty(Party(
+      name: 'Precision Ledger Party',
+      type: 'customer',
+      openingBalancePaise: CurrencyFormatter.rupeesToPaise(1000.50),
+      balanceType: 'receivable',
+    ));
+
+    // Dated earlier than party.createdAt! Must still come AFTER Opening Balance row
+    final ch1Id = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: '101',
+        docType: 'challan',
+        partyId: partyId,
+        docDate: '2026-11-01',
+        items: [
+          DocumentItem(itemName: 'Zari Roll', quantity: 10, unit: 'Pcs', ratePaise: CurrencyFormatter.rupeesToPaise(250.0)),
+        ],
+      ),
+    );
+
+    // Same-day receipt on 2026-11-01 -> must follow doc on same date
+    await txRepo.insertTransaction(
+      BusinessTransaction(
+        transactionDate: '2026-11-01',
+        partyId: partyId,
+        transactionType: 'customer_receipt',
+        amountPaise: CurrencyFormatter.rupeesToPaise(1500.0),
+        paymentMethod: 'upi',
+        relatedDocId: ch1Id,
+      ),
+      allocatedDocId: ch1Id,
+    );
+
+    // Convert ch1 into Bill -> must NOT double-count debit
+    await docRepo.convertChallanToInvoice(
+      challanId: ch1Id,
+      targetDocType: 'kaccha_bill',
+    );
+
+    final ledger = await partyRepo.getPartyLedger(partyId);
+    expect(ledger.first['ref_doc'], 'OPENING');
+    expect(ledger.first['running_balance_paise'], 100050);
+
+    // Sum of debits minus credits across ledger must strictly equal currentBalancePaise
+    final totalDr = ledger.fold<int>(0, (s, e) => s + (e['debit_paise'] as int));
+    final totalCr = ledger.fold<int>(0, (s, e) => s + (e['credit_paise'] as int));
+    final party = await partyRepo.getPartyById(partyId);
+    expect(totalDr - totalCr, party?.currentBalancePaise);
+    expect(totalDr - totalCr, 200050); // 1000.50 + 2500.00 - 1500.00 = 2000.50
+    expect(CurrencyFormatter.formatSmartPaise(totalDr - totalCr), '₹ 2,000.50');
+  });
+
   test('Cash and Bank transfers preserve total liquid funds without creating fake income/expense', () async {
     // Initial capital of ₹ 1,00,000 into Bank
     await txRepo.insertTransaction(BusinessTransaction(

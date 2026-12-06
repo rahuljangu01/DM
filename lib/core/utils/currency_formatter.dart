@@ -40,6 +40,11 @@ class CurrencyFormatter {
     return format(paiseToRupees(paise), showDecimals: showDecimals, includeSymbol: includeSymbol);
   }
 
+  /// Formats integer paise cleanly: hides `.00` on whole rupees, preserves exact paise when non-zero.
+  static String formatSmartPaise(int paise, {bool includeSymbol = true}) {
+    return formatPaise(paise, showDecimals: paise % 100 != 0, includeSymbol: includeSymbol);
+  }
+
   /// Compact representation for dashboard cards (e.g. ₹ 4.5L, ₹ 1.2Cr)
   static String formatCompact(double amount) {
     if (amount.abs() >= 10000000) {

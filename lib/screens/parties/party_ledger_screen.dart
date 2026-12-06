@@ -765,6 +765,7 @@ Thank You! • DM Lace Surat
                     ),
             )
           else ...[
+            _buildLedgerTotalsBar(lang),
             // Ledger Table / List Header
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -798,7 +799,6 @@ Thank You! • DM Lace Surat
                         final debitPaise = item['debit_paise'] as int;
                         final creditPaise = item['credit_paise'] as int;
                         final runningPaise = item['running_balance_paise'] as int;
-                        final challanAmtPaise = (item['challan_amount_paise'] as int?) ?? 0;
                         final dateStr = item['date'] as String;
 
                         return Padding(
@@ -834,10 +834,8 @@ Thank You! • DM Lace Surat
                                 flex: 2,
                                 child: Text(
                                   debitPaise > 0
-                                      ? CurrencyFormatter.formatPaise(debitPaise, showDecimals: false)
-                                      : (isChallan && challanAmtPaise > 0
-                                          ? CurrencyFormatter.formatPaise(challanAmtPaise, showDecimals: false)
-                                          : '-'),
+                                      ? CurrencyFormatter.formatSmartPaise(debitPaise)
+                                      : '-',
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
                                     fontSize: 12,
@@ -851,7 +849,7 @@ Thank You! • DM Lace Surat
                               Expanded(
                                 flex: 2,
                                 child: Text(
-                                  creditPaise > 0 ? CurrencyFormatter.formatPaise(creditPaise, showDecimals: false) : '-',
+                                  creditPaise > 0 ? CurrencyFormatter.formatSmartPaise(creditPaise) : '-',
                                   textAlign: TextAlign.right,
                                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.successGreen),
                                 ),
@@ -860,18 +858,38 @@ Thank You! • DM Lace Surat
                               // Running Balance
                               Expanded(
                                 flex: 2,
-                                child: Text(
-                                  isConverted
-                                      ? '(Converted)'
-                                      : CurrencyFormatter.formatPaise(runningPaise.abs(), showDecimals: false),
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: isConverted
-                                        ? AppColors.textMuted
-                                        : (runningPaise >= 0 ? AppColors.receivableGreen : AppColors.payableRed),
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      isConverted
+                                          ? '(Converted)'
+                                          : CurrencyFormatter.formatSmartPaise(runningPaise.abs()),
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: isConverted
+                                            ? AppColors.textMuted
+                                            : (runningPaise >= 0 ? AppColors.receivableGreen : AppColors.payableRed),
+                                      ),
+                                    ),
+                                    if (!isConverted)
+                                      Text(
+                                        runningPaise == 0
+                                            ? lang.tr(en: 'Settled', hi: 'बराबर')
+                                            : (runningPaise > 0
+                                                ? lang.tr(en: 'Dr (Due)', hi: 'लेना')
+                                                : lang.tr(en: 'Cr (Adv)', hi: 'देना')),
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: runningPaise == 0
+                                              ? AppColors.textMuted
+                                              : (runningPaise > 0 ? AppColors.receivableGreen : AppColors.payableRed),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -881,6 +899,71 @@ Thank You! • DM Lace Surat
                     ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLedgerTotalsBar(LanguageProvider lang) {
+    final entries = _filteredLedgerEntries;
+    final totalDebit = entries.fold<int>(0, (sum, e) => sum + ((e['debit_paise'] as int?) ?? 0));
+    final totalCredit = entries.fold<int>(0, (sum, e) => sum + ((e['credit_paise'] as int?) ?? 0));
+    final closingPaise = totalDebit - totalCredit;
+
+    return Container(
+      color: const Color(0xFFF8FAFC),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  lang.tr(en: 'Total Debit (+)', hi: 'कुल डेबिट (+)'),
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  CurrencyFormatter.formatSmartPaise(totalDebit),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primaryNavy),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(
+                  lang.tr(en: 'Total Credit (-)', hi: 'कुल क्रेडिट (-)'),
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  CurrencyFormatter.formatSmartPaise(totalCredit),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.successGreen),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  lang.tr(en: 'Net Balance', hi: 'अंतिम बैलेंस'),
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  '${CurrencyFormatter.formatSmartPaise(closingPaise.abs())} ${closingPaise >= 0 ? 'Dr' : 'Cr'}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: closingPaise >= 0 ? AppColors.receivableGreen : AppColors.payableRed,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -14,28 +14,28 @@ class ReportRepository {
     final salesRes = await db.rawQuery('''
       SELECT COUNT(*) as doc_count, SUM(grand_total_paise) as total_sales
       FROM ${DatabaseTables.tableDocuments}
-      WHERE doc_date = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
+      WHERE SUBSTR(doc_date, 1, 10) = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
     ''', [dateStr]);
 
     // Receipts collected today
     final receiptsRes = await db.rawQuery('''
       SELECT SUM(amount_paise) as total_receipts
       FROM ${DatabaseTables.tableTransactions}
-      WHERE transaction_date = ? AND transaction_type = 'customer_receipt'
+      WHERE SUBSTR(transaction_date, 1, 10) = ? AND transaction_type = 'customer_receipt'
     ''', [dateStr]);
 
     // Supplier payments made today
     final paymentsRes = await db.rawQuery('''
       SELECT SUM(amount_paise) as total_payments
       FROM ${DatabaseTables.tableTransactions}
-      WHERE transaction_date = ? AND transaction_type = 'supplier_payment'
+      WHERE SUBSTR(transaction_date, 1, 10) = ? AND transaction_type = 'supplier_payment'
     ''', [dateStr]);
 
     // Expenses incurred today
     final expensesRes = await db.rawQuery('''
       SELECT SUM(amount_paise) as total_expenses
       FROM ${DatabaseTables.tableTransactions}
-      WHERE transaction_date = ? AND transaction_type = 'expense'
+      WHERE SUBSTR(transaction_date, 1, 10) = ? AND transaction_type = 'expense'
     ''', [dateStr]);
 
     return {
@@ -48,40 +48,52 @@ class ReportRepository {
     };
   }
 
-  /// Customer outstanding balances
+  /// Customer outstanding balances (live computed)
   Future<List<Map<String, dynamic>>> getCustomerOutstanding() async {
     final db = await _dbHelper.database;
     final res = await db.rawQuery('''
-      SELECT id, name, phone, address, current_balance_paise
-      FROM ${DatabaseTables.tableParties}
-      WHERE (type = 'customer' OR type = 'both') AND is_archived = 0 AND current_balance_paise > 0
-      ORDER BY current_balance_paise DESC
+      SELECT p.id, p.name, p.phone, p.address,
+             ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
+      FROM ${DatabaseTables.tableParties} p
+      WHERE (p.type = 'customer' OR p.type = 'wholesaler' OR p.type = 'retailer' OR p.type = 'both')
+        AND p.is_archived = 0
     ''');
 
-    return res.map((r) => {
-      'id': r['id'] as int,
-      'name': r['name'] as String,
-      'phone': r['phone'] as String?,
-      'balance_rupees': ((r['current_balance_paise'] as num).toDouble()) / 100.0,
-    }).toList();
+    final list = res
+        .where((r) => ((r['live_balance_paise'] as num?)?.toInt() ?? 0) > 0)
+        .map((r) => {
+              'id': r['id'] as int,
+              'name': r['name'] as String,
+              'phone': r['phone'] as String?,
+              'balance_rupees': ((r['live_balance_paise'] as num).toDouble()) / 100.0,
+            })
+        .toList();
+    list.sort((a, b) => (b['balance_rupees'] as double).compareTo(a['balance_rupees'] as double));
+    return list;
   }
 
-  /// Supplier outstanding balances
+  /// Supplier outstanding balances (live computed)
   Future<List<Map<String, dynamic>>> getSupplierOutstanding() async {
     final db = await _dbHelper.database;
     final res = await db.rawQuery('''
-      SELECT id, name, phone, address, current_balance_paise
-      FROM ${DatabaseTables.tableParties}
-      WHERE (type = 'supplier' OR type = 'both') AND is_archived = 0 AND current_balance_paise < 0
-      ORDER BY current_balance_paise ASC
+      SELECT p.id, p.name, p.phone, p.address,
+             ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
+      FROM ${DatabaseTables.tableParties} p
+      WHERE (p.type = 'supplier' OR p.type = 'manufacturer' OR p.type = 'material' OR p.type = 'both')
+        AND p.is_archived = 0
     ''');
 
-    return res.map((r) => {
-      'id': r['id'] as int,
-      'name': r['name'] as String,
-      'phone': r['phone'] as String?,
-      'balance_rupees': ((r['current_balance_paise'] as num).toDouble().abs()) / 100.0,
-    }).toList();
+    final list = res
+        .where((r) => ((r['live_balance_paise'] as num?)?.toInt() ?? 0) < 0)
+        .map((r) => {
+              'id': r['id'] as int,
+              'name': r['name'] as String,
+              'phone': r['phone'] as String?,
+              'balance_rupees': ((r['live_balance_paise'] as num).toDouble().abs()) / 100.0,
+            })
+        .toList();
+    list.sort((a, b) => (b['balance_rupees'] as double).compareTo(a['balance_rupees'] as double));
+    return list;
   }
 
   /// Expense breakdown by category for a date range
@@ -124,16 +136,16 @@ class ReportRepository {
     final List<dynamic> txArgs = [];
 
     if (startDate != null) {
-      docFilter += " AND doc_date >= ?";
-      costDocFilter += " AND d.doc_date >= ?";
-      txFilter += " AND transaction_date >= ?";
+      docFilter += " AND SUBSTR(doc_date, 1, 10) >= ?";
+      costDocFilter += " AND SUBSTR(d.doc_date, 1, 10) >= ?";
+      txFilter += " AND SUBSTR(transaction_date, 1, 10) >= ?";
       docArgs.add(startDate);
       txArgs.add(startDate);
     }
     if (endDate != null) {
-      docFilter += " AND doc_date <= ?";
-      costDocFilter += " AND d.doc_date <= ?";
-      txFilter += " AND transaction_date <= ?";
+      docFilter += " AND SUBSTR(doc_date, 1, 10) <= ?";
+      costDocFilter += " AND SUBSTR(d.doc_date, 1, 10) <= ?";
+      txFilter += " AND SUBSTR(transaction_date, 1, 10) <= ?";
       docArgs.add(endDate);
       txArgs.add(endDate);
     }

@@ -379,21 +379,39 @@ class PdfService {
               cellStyle: const pw.TextStyle(fontSize: 8.5),
               cellAlignment: pw.Alignment.centerLeft,
               headers: <String>['Date', 'Particulars / Detail', 'Debit (+)', 'Credit (-)', 'Balance (₹)'],
-              data: ledgerEntries.map((e) {
-                final debitPaise = e['debit_paise'] as int? ?? 0;
-                final creditPaise = e['credit_paise'] as int? ?? 0;
-                final runningPaise = e['running_balance_paise'] as int? ?? 0;
-                final dateStr = e['date'] as String? ?? '';
-                final desc = e['description'] as String? ?? '';
+              data: [
+                ...ledgerEntries.map((e) {
+                  final isConverted = e['is_converted'] == true;
+                  final debitPaise = e['debit_paise'] as int? ?? 0;
+                  final creditPaise = e['credit_paise'] as int? ?? 0;
+                  final runningPaise = e['running_balance_paise'] as int? ?? 0;
+                  final dateStr = e['date'] as String? ?? '';
+                  final desc = e['description'] as String? ?? '';
+                  final balText = isConverted
+                      ? '(Converted)'
+                      : '${CurrencyFormatter.formatSmartPaise(runningPaise.abs())} ${runningPaise >= 0 ? "Dr" : "Cr"}';
 
-                return [
-                  DateFormatter.format(DateFormatter.parse(dateStr)),
-                  desc,
-                  debitPaise > 0 ? CurrencyFormatter.formatPaise(debitPaise, showDecimals: false) : '-',
-                  creditPaise > 0 ? CurrencyFormatter.formatPaise(creditPaise, showDecimals: false) : '-',
-                  CurrencyFormatter.formatPaise(runningPaise, showDecimals: false),
-                ];
-              }).toList(),
+                  return [
+                    DateFormatter.format(DateFormatter.parse(dateStr)),
+                    desc,
+                    debitPaise > 0 ? CurrencyFormatter.formatSmartPaise(debitPaise) : '-',
+                    creditPaise > 0 ? CurrencyFormatter.formatSmartPaise(creditPaise) : '-',
+                    balText,
+                  ];
+                }),
+                () {
+                  final totDr = ledgerEntries.fold<int>(0, (s, e) => s + (e['debit_paise'] as int? ?? 0));
+                  final totCr = ledgerEntries.fold<int>(0, (s, e) => s + (e['credit_paise'] as int? ?? 0));
+                  final net = totDr - totCr;
+                  return [
+                    'TOTAL',
+                    'Closing Summary',
+                    CurrencyFormatter.formatSmartPaise(totDr),
+                    CurrencyFormatter.formatSmartPaise(totCr),
+                    '${CurrencyFormatter.formatSmartPaise(net.abs())} ${net >= 0 ? "Dr" : "Cr"}',
+                  ];
+                }(),
+              ],
             ),
             pw.SizedBox(height: 16),
 

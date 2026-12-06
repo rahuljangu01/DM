@@ -299,10 +299,12 @@ class PartyRepository {
 
     final List<Map<String, dynamic>> ledger = [];
 
-    // 1. Opening Balance entry
+    // 1. Opening Balance entry (always sorted first via sort_rank = 0)
     if (party.openingBalancePaise > 0) {
       ledger.add({
         'date': party.createdAt,
+        'sort_rank': 0,
+        'sort_id': 0,
         'description': 'Opening Balance (${party.balanceType.toUpperCase()})',
         'type': party.balanceType == 'receivable' ? 'debit' : 'credit',
         'debit_paise': party.balanceType == 'receivable' ? party.openingBalancePaise : 0,
@@ -316,7 +318,7 @@ class PartyRepository {
       DatabaseTables.tableDocuments,
       where: 'party_id = ? AND is_cancelled = 0',
       whereArgs: [partyId],
-      orderBy: 'doc_date ASC',
+      orderBy: 'doc_date ASC, id ASC',
     );
     final convertedRows = await db.rawQuery('''
       SELECT original_challan_id FROM ${DatabaseTables.tableDocuments}
@@ -328,20 +330,22 @@ class PartyRepository {
         .toSet();
 
     for (final doc in docs) {
+      final docId = (doc['id'] as num?)?.toInt() ?? 0;
       final docType = doc['doc_type'] as String;
       final docNum = doc['doc_number'] as String;
       final total = (doc['grand_total_paise'] as num).toInt();
       final date = doc['doc_date'] as String;
 
       if (docType == 'challan') {
-        final docId = (doc['id'] as num?)?.toInt();
         final notes = doc['notes'] as String? ?? '';
         final isConverted = notes.contains('[Converted to') ||
-            (docId != null && convertedChallanIds.contains(docId));
+            (docId > 0 && convertedChallanIds.contains(docId));
         final paidAmt = (doc['paid_amount_paise'] as num?)?.toInt() ?? 0;
         final remAmt = (doc['remaining_balance_paise'] as num?)?.toInt() ?? total;
         ledger.add({
           'id': docId,
+          'sort_rank': 1,
+          'sort_id': docId,
           'date': date,
           'description': isConverted
               ? 'Delivery Challan (Converted): $docNum'
@@ -360,6 +364,9 @@ class PartyRepository {
       } else if (docType == 'purchase_bill') {
         // Purchase bill increases payable (Credit in party ledger)
         ledger.add({
+          'id': docId,
+          'sort_rank': 1,
+          'sort_id': docId,
           'date': date,
           'description': 'Purchase Bill #$docNum',
           'type': 'credit',
@@ -370,6 +377,9 @@ class PartyRepository {
       } else {
         // Sales bill increases receivable (Debit to party ledger)
         ledger.add({
+          'id': docId,
+          'sort_rank': 1,
+          'sort_id': docId,
           'date': date,
           'description': docType == 'kaccha_bill' ? 'Kaccha Bill #$docNum' : 'Tax Invoice #$docNum',
           'type': 'debit',
@@ -390,6 +400,7 @@ class PartyRepository {
     ''', [partyId]);
 
     for (final tx in txs) {
+      final txId = (tx['id'] as num?)?.toInt() ?? 0;
       final txType = tx['transaction_type'] as String;
       final amount = (tx['amount_paise'] as num).toInt();
       final date = tx['transaction_date'] as String;
@@ -402,6 +413,9 @@ class PartyRepository {
 
       if (txType == 'customer_receipt' || txType == 'other_income') {
         ledger.add({
+          'id': txId,
+          'sort_rank': 2,
+          'sort_id': txId,
           'date': date,
           'description': 'Payment Received [$method] $refTag'.trim(),
           'type': 'credit',
@@ -411,6 +425,9 @@ class PartyRepository {
         });
       } else if (txType == 'supplier_payment' || txType == 'expense') {
         ledger.add({
+          'id': txId,
+          'sort_rank': 2,
+          'sort_id': txId,
           'date': date,
           'description': 'Payment Made [$method] $refTag'.trim(),
           'type': 'debit',
@@ -421,8 +438,25 @@ class PartyRepository {
       }
     }
 
-    // Sort all entries chronologically
-    ledger.sort((a, b) => (a['date'] as String).compareTo(b['date'] as String));
+    // Sort all entries deterministically: Opening first, then YYYY-MM-DD, docs before txs, then ID
+    ledger.sort((a, b) {
+      final rankA = a['sort_rank'] as int? ?? 1;
+      final rankB = b['sort_rank'] as int? ?? 1;
+      if (rankA == 0 && rankB != 0) return -1;
+      if (rankB == 0 && rankA != 0) return 1;
+
+      final dateA = (a['date'] as String);
+      final dateB = (b['date'] as String);
+      final keyA = dateA.length >= 10 ? dateA.substring(0, 10) : dateA;
+      final keyB = dateB.length >= 10 ? dateB.substring(0, 10) : dateB;
+      final dateCmp = keyA.compareTo(keyB);
+      if (dateCmp != 0) return dateCmp;
+
+      final rankCmp = rankA.compareTo(rankB);
+      if (rankCmp != 0) return rankCmp;
+
+      return (a['sort_id'] as int? ?? 0).compareTo(b['sort_id'] as int? ?? 0);
+    });
 
     // Calculate running balance
     int running = 0;
@@ -443,10 +477,11 @@ class PartyRepository {
   /// Summary statistics for the Parties & Khata Module Dashboard
   Future<Map<String, dynamic>> getPartySummaryStats() async {
     final db = await _dbHelper.database;
-    final parties = await db.query(
-      DatabaseTables.tableParties,
-      where: 'is_archived = 0',
-    );
+    final parties = await db.rawQuery('''
+      SELECT p.id, ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
+      FROM ${DatabaseTables.tableParties} p
+      WHERE p.is_archived = 0
+    ''');
 
     int receivablePaise = 0;
     int payablePaise = 0;
@@ -456,7 +491,7 @@ class PartyRepository {
     int settledPartiesCount = 0;
 
     for (final p in parties) {
-      final bal = (p['current_balance_paise'] as num?)?.toInt() ?? 0;
+      final bal = (p['live_balance_paise'] as num?)?.toInt() ?? 0;
       if (bal > 0) {
         receivablePaise += bal;
         receivablePartiesCount++;
@@ -471,13 +506,15 @@ class PartyRepository {
     // Overdue count from unpaid/partial documents past due date
     final now = DateTime.now().toIso8601String().substring(0, 10);
     final overdueResult = await db.rawQuery('''
-      SELECT COUNT(DISTINCT party_id) as overdue_count
-      FROM ${DatabaseTables.tableDocuments}
-      WHERE ${DatabaseTables.activeOutwardDocsWhere()}
-        AND payment_status IN ('unpaid', 'partial')
-        AND is_cancelled = 0
-        AND due_date IS NOT NULL
-        AND due_date < ?
+      SELECT COUNT(DISTINCT d.party_id) as overdue_count
+      FROM ${DatabaseTables.tableDocuments} d
+      JOIN ${DatabaseTables.tableParties} p ON p.id = d.party_id
+      WHERE p.is_archived = 0
+        AND ${DatabaseTables.activeOutwardDocsWhere('d')}
+        AND d.remaining_balance_paise > 0
+        AND d.is_cancelled = 0
+        AND d.due_date IS NOT NULL
+        AND SUBSTR(d.due_date, 1, 10) < ?
     ''', [now]);
 
     final overduePartiesCount = (overdueResult.first['overdue_count'] as num?)?.toInt() ?? 0;
