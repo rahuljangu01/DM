@@ -1550,6 +1550,8 @@ class SupabaseService {
         await db.update(DatabaseTables.tableWorkers, {'is_active': 0}, where: 'id = ?', whereArgs: [wid]);
       }
 
+      await _dbHelper.repairAndSyncBalances(db);
+
       return SupabaseSyncResult(
         success: true,
         message: '✅ डेटाबेस से ताज़ा डेटा अपडेट हो गया!',

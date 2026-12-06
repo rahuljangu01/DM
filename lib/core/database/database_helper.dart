@@ -72,7 +72,25 @@ class DatabaseHelper {
     await _ensureDeletedRecordsTable(db);
     await _ensureAuthTables(db);
     await _normalizeLegacyDates(db);
+    await repairAndSyncBalances(db);
     return db;
+  }
+
+  /// Repairs legacy zero-total false 'paid' docs and keeps every party's
+  /// cached `current_balance_paise` synchronized with documents (including challans)
+  /// and transactions across app upgrades and cloud pulls.
+  Future<void> repairAndSyncBalances(Database db) async {
+    try {
+      await db.rawUpdate('''
+        UPDATE ${DatabaseTables.tableDocuments}
+        SET payment_status = 'unpaid', paid_amount_paise = 0, remaining_balance_paise = 0
+        WHERE grand_total_paise <= 0 AND payment_status = 'paid'
+      ''');
+      await db.rawUpdate('''
+        UPDATE ${DatabaseTables.tableParties}
+        SET current_balance_paise = ${DatabaseTables.livePartyBalanceExpr(DatabaseTables.tableParties)}
+      ''');
+    } catch (_) {}
   }
 
   Future<void> _normalizeLegacyDates(Database db) async {

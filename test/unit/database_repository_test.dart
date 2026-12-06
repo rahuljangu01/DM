@@ -249,6 +249,63 @@ void main() {
     expect((await partyRepo.getPartyById(partyId))?.currentBalanceRupees, 0.0);
   });
 
+  test('All Time Market Dues never falls behind This Month even if cached party balance was stale or unlinked payment exists', () async {
+    final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+    final partyId = await partyRepo.insertParty(Party(
+      name: 'Keshav Textiles',
+      type: 'customer',
+      openingBalancePaise: CurrencyFormatter.rupeesToPaise(10500.0),
+      balanceType: 'receivable',
+    ));
+
+    // Create a ₹40,000 Challan in this month
+    await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: '555',
+        docType: 'challan',
+        partyId: partyId,
+        docDate: todayStr,
+        items: [
+          DocumentItem(
+            itemName: 'Design 12 - 18 Mtr',
+            quantity: 40,
+            unit: 'Pcs',
+            ratePaise: CurrencyFormatter.rupeesToPaise(1000.0),
+          ),
+        ],
+      ),
+    );
+
+    // Simulate legacy stale cached balance (`10500`) in parties table
+    final db = await dbHelper.database;
+    await db.update('parties', {'current_balance_paise': 1050000}, where: 'id = ?', whereArgs: [partyId]);
+
+    var monthDash = await dashboardRepo.getDashboardSummary(period: 'month');
+    var allDash = await dashboardRepo.getDashboardSummary(period: 'all');
+    expect(monthDash.totalReceivables, 40000.0);
+    expect(allDash.totalReceivables, 50500.0);
+    expect(allDash.totalReceivables, greaterThanOrEqualTo(monthDash.totalReceivables));
+
+    // Also repairAndSyncBalances fixes cached parties column cleanly
+    await dbHelper.repairAndSyncBalances(db);
+    expect((await partyRepo.getPartyById(partyId))?.currentBalanceRupees, 50500.0);
+
+    // Suppose customer pays ₹35,000 WITHOUT linking to Challan #555 (on-account)
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: todayStr,
+      partyId: partyId,
+      transactionType: 'customer_receipt',
+      amountPaise: CurrencyFormatter.rupeesToPaise(35000.0),
+      paymentMethod: 'cash',
+    ));
+
+    monthDash = await dashboardRepo.getDashboardSummary(period: 'month');
+    allDash = await dashboardRepo.getDashboardSummary(period: 'all');
+    expect(allDash.totalReceivables, 15500.0);
+    expect(monthDash.totalReceivables, 15500.0);
+    expect(allDash.totalReceivables, greaterThanOrEqualTo(monthDash.totalReceivables));
+  });
+
   test('Cash and Bank transfers preserve total liquid funds without creating fake income/expense', () async {
     // Initial capital of ₹ 1,00,000 into Bank
     await txRepo.insertTransaction(BusinessTransaction(

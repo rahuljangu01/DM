@@ -293,4 +293,32 @@ class DatabaseTables {
     final p = alias.isEmpty ? '' : '$alias.';
     return "(${p}doc_type IN ('kaccha_bill', 'tax_invoice') OR (${p}doc_type = 'challan' AND (${p}notes IS NULL OR ${p}notes NOT LIKE '%[Converted to%') AND ${p}id NOT IN (SELECT original_challan_id FROM $tableDocuments WHERE original_challan_id IS NOT NULL AND is_cancelled = 0)))";
   }
+
+  /// Live net balance SQL expression (in paise) for a party row aliased/named [partyRef].
+  /// Positive = customer owes business (Receivable); negative = business owes (Payable/Advance).
+  static String livePartyBalanceExpr([String partyRef = 'p']) {
+    return '''(
+      CASE WHEN $partyRef.balance_type = 'receivable' THEN $partyRef.opening_balance_paise ELSE -$partyRef.opening_balance_paise END
+      + COALESCE((
+          SELECT SUM(d.grand_total_paise)
+          FROM $tableDocuments d
+          WHERE d.party_id = $partyRef.id AND ${activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
+        ), 0)
+      - COALESCE((
+          SELECT SUM(d.grand_total_paise)
+          FROM $tableDocuments d
+          WHERE d.party_id = $partyRef.id AND d.doc_type = 'purchase_bill' AND d.is_cancelled = 0
+        ), 0)
+      - COALESCE((
+          SELECT SUM(t.amount_paise)
+          FROM $tableTransactions t
+          WHERE t.party_id = $partyRef.id AND t.transaction_type = 'customer_receipt'
+        ), 0)
+      + COALESCE((
+          SELECT SUM(t.amount_paise)
+          FROM $tableTransactions t
+          WHERE t.party_id = $partyRef.id AND t.transaction_type = 'supplier_payment'
+        ), 0)
+    )''';
+  }
 }

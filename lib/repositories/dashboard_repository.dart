@@ -42,7 +42,7 @@ class DashboardRepository {
         ? await db.rawQuery('''
             SELECT SUM(amount_paise) as total
             FROM ${DatabaseTables.tableTransactions}
-            WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'customer_receipt'
+            WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'customer_receipt'
           ''', [startFilterDate, todayStr])
         : await db.rawQuery('''
             SELECT SUM(amount_paise) as total
@@ -56,7 +56,7 @@ class DashboardRepository {
         ? await db.rawQuery('''
             SELECT SUM(amount_paise) as total
             FROM ${DatabaseTables.tableTransactions}
-            WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'supplier_payment'
+            WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'supplier_payment'
           ''', [startFilterDate, todayStr])
         : await db.rawQuery('''
             SELECT SUM(amount_paise) as total
@@ -66,20 +66,21 @@ class DashboardRepository {
     final periodPayments = ((paymentsRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
     // 3. Receivables & Payables for period:
-    // If 'all': calculate all-time cumulative balances from party ledgers.
-    // If period ('today', 'week', 'month'): calculate credit bills & payments generated in that period!
+    // Both 'all' and scoped periods compute directly from source documents & transactions
+    // so cached party balances or unlinked payments can never cause All Time < This Month.
     double totalReceivables = 0.0;
     double totalPayables = 0.0;
     int customerCount = 0;
     int supplierCount = 0;
 
     if (startFilterDate == null) {
-      // 'all' time: cumulative party balances
       final partyBalances = await db.rawQuery('''
-        SELECT current_balance_paise, type FROM ${DatabaseTables.tableParties} WHERE is_archived = 0
+        SELECT p.type, ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
+        FROM ${DatabaseTables.tableParties} p
+        WHERE p.is_archived = 0
       ''');
       for (final p in partyBalances) {
-        final bal = (p['current_balance_paise'] as num?)?.toDouble() ?? 0.0;
+        final bal = (p['live_balance_paise'] as num?)?.toDouble() ?? 0.0;
         final type = p['type'] as String? ?? 'customer';
         if (type == 'customer' || type == 'both') customerCount++;
         if (type == 'supplier' || type == 'both') supplierCount++;
@@ -91,21 +92,37 @@ class DashboardRepository {
         }
       }
     } else {
-      // Specific period: calculate credit extended on bills in this period and supplier dues
-      // A. Receivables in period: Unpaid balance from bills & unconverted challans issued in this period
-      final periodRecvRes = await db.rawQuery('''
-        SELECT SUM(remaining_balance_paise) as total_unpaid, COUNT(DISTINCT party_id) as party_cnt
-        FROM ${DatabaseTables.tableDocuments}
-        WHERE doc_date >= ? AND doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
+      // Period Receivables: unpaid bills & unconverted challans in period, capped per-party
+      // by that party's actual live net receivable so advances/unlinked receipts don't over-report.
+      final periodRecvRows = await db.rawQuery('''
+        SELECT
+          p.id,
+          COALESCE(SUM(CASE
+            WHEN SUBSTR(d.doc_date, 1, 10) >= ? AND SUBSTR(d.doc_date, 1, 10) <= ?
+              AND ${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
+            THEN d.remaining_balance_paise ELSE 0 END), 0) AS period_unpaid_paise,
+          ${DatabaseTables.livePartyBalanceExpr('p')} AS live_balance_paise
+        FROM ${DatabaseTables.tableParties} p
+        LEFT JOIN ${DatabaseTables.tableDocuments} d ON d.party_id = p.id
+        WHERE p.is_archived = 0
+        GROUP BY p.id
       ''', [startFilterDate, todayStr]);
-      totalReceivables = ((periodRecvRes.first['total_unpaid'] as num?)?.toDouble() ?? 0.0) / 100.0;
-      customerCount = (periodRecvRes.first['party_cnt'] as num?)?.toInt() ?? 0;
+
+      for (final row in periodRecvRows) {
+        final periodUnpaid = (row['period_unpaid_paise'] as num?)?.toInt() ?? 0;
+        final liveBal = (row['live_balance_paise'] as num?)?.toInt() ?? 0;
+        if (periodUnpaid > 0 && liveBal > 0) {
+          final due = periodUnpaid < liveBal ? periodUnpaid : liveBal;
+          totalReceivables += due / 100.0;
+          customerCount++;
+        }
+      }
 
       // B. Payables in period: Supplier payments made/handled in this period
       final periodPayRes = await db.rawQuery('''
         SELECT SUM(amount_paise) as total_paid, COUNT(DISTINCT party_id) as supp_cnt
         FROM ${DatabaseTables.tableTransactions}
-        WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'supplier_payment'
+        WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'supplier_payment'
       ''', [startFilterDate, todayStr]);
       totalPayables = ((periodPayRes.first['total_paid'] as num?)?.toDouble() ?? 0.0) / 100.0;
       supplierCount = (periodPayRes.first['supp_cnt'] as num?)?.toInt() ?? 0;
@@ -125,7 +142,7 @@ class DashboardRepository {
       final periodTxList = await db.rawQuery('''
         SELECT transaction_type, amount_paise, payment_method
         FROM ${DatabaseTables.tableTransactions}
-        WHERE transaction_date >= ? AND transaction_date <= ?
+        WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ?
       ''', [startFilterDate, todayStr]);
 
       int periodCashPaise = 0;
@@ -183,7 +200,7 @@ class DashboardRepository {
         ? await db.rawQuery('''
             SELECT SUM(grand_total_paise) as total
             FROM ${DatabaseTables.tableDocuments}
-            WHERE doc_date >= ? AND doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
+            WHERE SUBSTR(doc_date, 1, 10) >= ? AND SUBSTR(doc_date, 1, 10) <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
           ''', [startFilterDate, todayStr])
         : await db.rawQuery('''
             SELECT SUM(grand_total_paise) as total
@@ -197,7 +214,7 @@ class DashboardRepository {
         ? await db.rawQuery('''
             SELECT SUM(amount_paise) as total
             FROM ${DatabaseTables.tableTransactions}
-            WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'supplier_payment'
+            WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'supplier_payment'
           ''', [startFilterDate, todayStr])
         : await db.rawQuery('''
             SELECT SUM(amount_paise) as total
@@ -208,9 +225,14 @@ class DashboardRepository {
 
     // 7. Overdue Payments
     final overdueRes = await db.rawQuery('''
-      SELECT COUNT(*) as count, SUM(remaining_balance_paise) as total
-      FROM ${DatabaseTables.tableDocuments}
-      WHERE due_date IS NOT NULL AND due_date < ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND payment_status != 'paid' AND is_cancelled = 0
+      SELECT COUNT(*) as count, SUM(d.remaining_balance_paise) as total
+      FROM ${DatabaseTables.tableDocuments} d
+      JOIN ${DatabaseTables.tableParties} p ON p.id = d.party_id
+      WHERE p.is_archived = 0
+        AND d.due_date IS NOT NULL AND SUBSTR(d.due_date, 1, 10) < ?
+        AND ${DatabaseTables.activeOutwardDocsWhere('d')}
+        AND d.remaining_balance_paise > 0
+        AND d.is_cancelled = 0
     ''', [todayStr]);
     final overdueCount = (overdueRes.first['count'] as num?)?.toInt() ?? 0;
     final overdueAmount = ((overdueRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
@@ -265,7 +287,7 @@ class DashboardRepository {
       final dSalesRes = await db.rawQuery('''
         SELECT SUM(grand_total_paise) as total
         FROM ${DatabaseTables.tableDocuments}
-        WHERE doc_date = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
+        WHERE SUBSTR(doc_date, 1, 10) = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
       ''', [dayStr]);
       final dSales = ((dSalesRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -273,7 +295,7 @@ class DashboardRepository {
       final dReceiptsRes = await db.rawQuery('''
         SELECT SUM(amount_paise) as total
         FROM ${DatabaseTables.tableTransactions}
-        WHERE transaction_date = ? AND transaction_type = 'customer_receipt'
+        WHERE SUBSTR(transaction_date, 1, 10) = ? AND transaction_type = 'customer_receipt'
       ''', [dayStr]);
       final dReceipts = ((dReceiptsRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -281,7 +303,7 @@ class DashboardRepository {
       final dExpRes = await db.rawQuery('''
         SELECT SUM(amount_paise) as total
         FROM ${DatabaseTables.tableTransactions}
-        WHERE transaction_date = ? AND transaction_type = 'expense'
+        WHERE SUBSTR(transaction_date, 1, 10) = ? AND transaction_type = 'expense'
       ''', [dayStr]);
       final dExp = ((dExpRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -357,7 +379,7 @@ class DashboardRepository {
           ? await db.rawQuery('''
               SELECT SUM(grand_total_paise) as total_sales
               FROM ${DatabaseTables.tableDocuments}
-              WHERE doc_date >= ? AND doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
+              WHERE SUBSTR(doc_date, 1, 10) >= ? AND SUBSTR(doc_date, 1, 10) <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
             ''', [startFilterDate, todayStr])
           : await db.rawQuery('''
               SELECT SUM(grand_total_paise) as total_sales
@@ -370,7 +392,7 @@ class DashboardRepository {
           ? await db.rawQuery('''
               SELECT SUM(amount_paise) as total_expenses
               FROM ${DatabaseTables.tableTransactions}
-              WHERE transaction_date >= ? AND transaction_date <= ? AND transaction_type = 'expense'
+              WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ? AND transaction_type = 'expense'
             ''', [startFilterDate, todayStr])
           : await db.rawQuery('''
               SELECT SUM(amount_paise) as total_expenses
@@ -385,7 +407,7 @@ class DashboardRepository {
               FROM ${DatabaseTables.tableDocumentItems} di
               JOIN ${DatabaseTables.tableDocuments} d ON di.document_id = d.id
               LEFT JOIN ${DatabaseTables.tableInventoryItems} inv ON di.inventory_item_id = inv.id
-              WHERE d.doc_date >= ? AND d.doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
+              WHERE SUBSTR(d.doc_date, 1, 10) >= ? AND SUBSTR(d.doc_date, 1, 10) <= ? AND ${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
             ''', [startFilterDate, todayStr])
           : await db.rawQuery('''
               SELECT SUM(di.quantity * COALESCE(inv.purchase_rate_paise, di.rate_paise * 0.65)) as total_cost
