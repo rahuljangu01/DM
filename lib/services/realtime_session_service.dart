@@ -102,8 +102,9 @@ class RealtimeSessionService {
       if (kDebugMode) print('RealtimeSessionService socket setup info: $e');
     }
 
-    // Immediate verification + 5s fast heartbeat check
+    // Immediate verification, initial live cloud pull, + 5s fast heartbeat check
     unawaited(verifyNow());
+    unawaited(pullLatestDataSilently());
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       verifyNow();
     });

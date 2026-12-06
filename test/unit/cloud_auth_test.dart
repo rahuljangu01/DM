@@ -287,5 +287,110 @@ void main() {
       expect(attRows.length, 1);
       expect(attRows.first['status'], 'present');
     });
+
+    test('AuthService.login on fresh install pulls live workers and attendance from Supabase even without backups row', () async {
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      CloudAuthService.enableTestMemoryCache = false;
+
+      final passwordHash = AuthService.hashPassword('password123');
+      final mockHandler = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path.endsWith('/users')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'user_key': 'dmlacesurat_gmail_com',
+                'email': 'dmlacesurat@gmail.com',
+                'name': 'Kana Ram',
+                'password_hash': passwordHash,
+              }
+            ]),
+            200,
+          );
+        }
+        if (request.method == 'GET' && path.endsWith('/backups')) {
+          return http.Response('[]', 200);
+        }
+        if (request.method == 'GET' && path.endsWith('/workers')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'user_id': 'dmlacesurat_gmail_com',
+                'name': 'Raj',
+                'wage_type': 'monthly',
+                'rate_paise': 0,
+                'opening_balance_paise': 0,
+                'balance_type': 'payable',
+                'current_balance_paise': 0,
+                'is_active': 1,
+                'is_deleted': false,
+                'status': 'ACTIVE',
+                'created_at': '2026-12-01T21:40:42.721303',
+                'updated_at': '2026-12-01T21:40:42.721325',
+              },
+              {
+                'id': 2,
+                'user_id': 'dmlacesurat_gmail_com',
+                'name': 'Shankar',
+                'wage_type': 'monthly',
+                'rate_paise': 0,
+                'opening_balance_paise': 0,
+                'balance_type': 'payable',
+                'current_balance_paise': 0,
+                'is_active': 1,
+                'is_deleted': false,
+                'status': 'ACTIVE',
+                'created_at': '2026-12-01T21:40:52.821108',
+                'updated_at': '2026-12-01T21:40:52.821122',
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.method == 'GET' && path.endsWith('/worker_attendance')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 10,
+                'user_id': 'dmlacesurat_gmail_com',
+                'worker_id': 1,
+                'date': '2026-12-03',
+                'status': 'present',
+                'worked_hours': 12.0,
+                'leave_hours': 0.0,
+                'overtime_hours': 0.0,
+                'created_at': '2026-12-03T10:00:00.000',
+              }
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+
+      CloudAuthService.testClient = mockHandler;
+      SupabaseService.testClient = mockHandler;
+      addTearDown(() {
+        CloudAuthService.testClient = null;
+        SupabaseService.testClient = null;
+        CloudAuthService.enableTestMemoryCache = true;
+      });
+
+      final loginRes = await AuthService.login(
+        email: 'dmlacesurat@gmail.com',
+        password: 'password123',
+      );
+      expect(loginRes.success, isTrue);
+
+      final db = await DatabaseHelper.instance.database;
+      final workers = await db.query('workers', where: 'is_active = 1');
+      expect(workers.length, 2);
+      expect(workers.map((w) => w['name']).toList(), containsAll(['Raj', 'Shankar']));
+
+      final att = await db.query('worker_attendance', where: 'date = ?', whereArgs: ['2026-12-03']);
+      expect(att.length, 1);
+      expect(att.first['status'], 'present');
+    });
   });
 }

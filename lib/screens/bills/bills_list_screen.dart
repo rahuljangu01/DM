@@ -11,6 +11,7 @@ import '../../core/utils/date_formatter.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/document.dart';
 import '../../repositories/document_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
 import '../../widgets/interactive_slip_viewer.dart';
@@ -58,14 +59,20 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
         _loadDocuments();
       }
     });
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onCloudDataUpdated);
     _loadDocuments();
   }
 
   @override
   void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onCloudDataUpdated);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onCloudDataUpdated() {
+    if (mounted) _loadDocuments();
   }
 
   Future<void> _loadDocuments() async {

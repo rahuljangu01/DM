@@ -7,6 +7,7 @@ import '../../core/localization/language_provider.dart';
 import '../../core/utils/share_helper.dart';
 import '../../models/party.dart';
 import '../../repositories/party_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/party_avatar.dart';
 import '../../widgets/compact_fab.dart';
@@ -34,13 +35,19 @@ class _PartiesListScreenState extends State<PartiesListScreen> {
   void initState() {
     super.initState();
     _repo = widget.repository ?? PartyRepository();
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onCloudDataUpdated);
     _loadParties();
   }
 
   @override
   void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onCloudDataUpdated);
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onCloudDataUpdated() {
+    if (mounted) _loadParties();
   }
 
   Future<void> _loadParties() async {

@@ -11,6 +11,7 @@ import '../../models/dashboard_summary.dart';
 import '../../models/transaction.dart';
 import '../../repositories/dashboard_repository.dart';
 import '../../repositories/transaction_repository.dart';
+import '../../services/realtime_session_service.dart';
 import '../../widgets/badge_chip.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/compact_fab.dart';
@@ -68,15 +69,24 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
       }
     });
 
+    RealtimeSessionService.instance.cloudDataVersionNotifier.addListener(_onCloudDataUpdated);
     _loadLedgerData();
     _loadAnalyticsData();
   }
 
   @override
   void dispose() {
+    RealtimeSessionService.instance.cloudDataVersionNotifier.removeListener(_onCloudDataUpdated);
     _moduleTabController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onCloudDataUpdated() {
+    if (mounted) {
+      _loadLedgerData();
+      _loadAnalyticsData();
+    }
   }
 
   Future<void> _loadLedgerData() async {

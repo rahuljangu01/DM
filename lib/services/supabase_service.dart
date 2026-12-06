@@ -1185,10 +1185,27 @@ class SupabaseService {
     });
   }
 
-  Future<void> _safeUpsertRow(Database db, String table, Map<String, dynamic> row) async {
-    final id = row['id'];
+  Future<void> _safeUpsertRow(
+    Database db,
+    String table,
+    Map<String, dynamic> row, {
+    Map<String, Set<String>>? columnCache,
+  }) async {
+    Set<String>? allowedCols = columnCache?[table];
+    if (allowedCols == null) {
+      final info = await db.rawQuery('PRAGMA table_info($table);');
+      allowedCols = info.map((c) => c['name']?.toString() ?? '').where((s) => s.isNotEmpty).toSet();
+      columnCache?[table] = allowedCols;
+    }
+    final sanitized = <String, dynamic>{};
+    for (final entry in row.entries) {
+      if (allowedCols.contains(entry.key)) {
+        sanitized[entry.key] = entry.value;
+      }
+    }
+    final id = sanitized['id'];
     if (id == null) {
-      await db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.abort);
+      await db.insert(table, sanitized, conflictAlgorithm: ConflictAlgorithm.abort);
       return;
     }
     final existing = await db.query(
@@ -1199,10 +1216,10 @@ class SupabaseService {
       limit: 1,
     );
     if (existing.isNotEmpty) {
-      final updateMap = Map<String, dynamic>.from(row)..remove('id');
+      final updateMap = Map<String, dynamic>.from(sanitized)..remove('id');
       await db.update(table, updateMap, where: 'id = ?', whereArgs: [id]);
     } else {
-      await db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.abort);
+      await db.insert(table, sanitized, conflictAlgorithm: ConflictAlgorithm.abort);
     }
   }
 
@@ -1229,7 +1246,7 @@ class SupabaseService {
     final userKey = await getActiveUserKey();
     final db = await _dbHelper.database;
     final headers = _buildHeaders(anonKey);
-    final hadSyncedBefore = (await getLastSyncTime()) != null;
+    final tableColumnsCache = <String, Set<String>>{};
 
     try {
       int restoredBills = 0;
@@ -1267,12 +1284,12 @@ class SupabaseService {
           pMap.remove('status');
           if (!isDel && pMap['id'] is int) {
             activeIds.add(pMap['id'] as int);
-            await _safeUpsertRow(db, DatabaseTables.tableParties, pMap);
+            await _safeUpsertRow(db, DatabaseTables.tableParties, pMap, columnCache: tableColumnsCache);
             restoredParties++;
           }
         }
-        // Mirror direct deletes made inside Supabase Table Editor
-        if (hadSyncedBefore || cloudParties.isNotEmpty) {
+        // Mirror direct deletes made inside Supabase Table Editor (only when cloud has active rows)
+        if (cloudParties.isNotEmpty) {
           final localRows = await db.query(DatabaseTables.tableParties, columns: ['id'], where: 'is_archived = 0');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
@@ -1313,12 +1330,12 @@ class SupabaseService {
             }
             activeIds.add(dMap['id'] as int);
             try {
-              await _safeUpsertRow(db, DatabaseTables.tableDocuments, dMap);
+              await _safeUpsertRow(db, DatabaseTables.tableDocuments, dMap, columnCache: tableColumnsCache);
               restoredBills++;
             } catch (_) {}
           }
         }
-        if (hadSyncedBefore || cloudDocs.isNotEmpty) {
+        if (cloudDocs.isNotEmpty) {
           final localRows = await db.query(DatabaseTables.tableDocuments, columns: ['id'], where: 'is_cancelled = 0');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
@@ -1342,12 +1359,12 @@ class SupabaseService {
           if (!isDel && cMap['id'] is int) {
             activeIds.add(cMap['id'] as int);
             try {
-              await _safeUpsertRow(db, DatabaseTables.tableInventoryItems, cMap);
+              await _safeUpsertRow(db, DatabaseTables.tableInventoryItems, cMap, columnCache: tableColumnsCache);
               restoredCatalog++;
             } catch (_) {}
           }
         }
-        if (hadSyncedBefore || cloudCatalog.isNotEmpty) {
+        if (cloudCatalog.isNotEmpty) {
           final localRows = await db.query(DatabaseTables.tableInventoryItems, columns: ['id'], where: 'is_active = 1');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
@@ -1370,12 +1387,12 @@ class SupabaseService {
           if (!isDel && wMap['id'] is int) {
             activeIds.add(wMap['id'] as int);
             try {
-              await _safeUpsertRow(db, DatabaseTables.tableWorkers, wMap);
+              await _safeUpsertRow(db, DatabaseTables.tableWorkers, wMap, columnCache: tableColumnsCache);
               restoredWorkers++;
             } catch (_) {}
           }
         }
-        if (hadSyncedBefore || cloudWorkers.isNotEmpty) {
+        if (cloudWorkers.isNotEmpty) {
           final localRows = await db.query(DatabaseTables.tableWorkers, columns: ['id'], where: 'is_active = 1');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
@@ -1408,12 +1425,12 @@ class SupabaseService {
             }
             activeIds.add(tMap['id'] as int);
             try {
-              await _safeUpsertRow(db, DatabaseTables.tableTransactions, tMap);
+              await _safeUpsertRow(db, DatabaseTables.tableTransactions, tMap, columnCache: tableColumnsCache);
               restoredTxs++;
             } catch (_) {}
           }
         }
-        if (hadSyncedBefore || cloudTxs.isNotEmpty) {
+        if (cloudTxs.isNotEmpty) {
           final localRows = await db.query(DatabaseTables.tableTransactions, columns: ['id']);
           for (final lr in localRows) {
             final lid = lr['id'] as int;
@@ -1449,7 +1466,7 @@ class SupabaseService {
               final updateMap = Map<String, dynamic>.from(aMap)..remove('id');
               await db.update(DatabaseTables.tableWorkerAttendance, updateMap, where: 'id = ?', whereArgs: [existingId]);
             } else {
-              await _safeUpsertRow(db, DatabaseTables.tableWorkerAttendance, aMap);
+              await _safeUpsertRow(db, DatabaseTables.tableWorkerAttendance, aMap, columnCache: tableColumnsCache);
             }
           } catch (_) {}
         }
@@ -1465,7 +1482,7 @@ class SupabaseService {
           final workerId = wpMap['worker_id'] as int?;
           if (workerId == null || !await _rowExists(db, DatabaseTables.tableWorkers, workerId)) continue;
           try {
-            await _safeUpsertRow(db, DatabaseTables.tableWorkerPayments, wpMap);
+            await _safeUpsertRow(db, DatabaseTables.tableWorkerPayments, wpMap, columnCache: tableColumnsCache);
           } catch (_) {}
         }
       }
@@ -1480,7 +1497,7 @@ class SupabaseService {
           final workerId = kMap['worker_id'] as int?;
           if (workerId == null || !await _rowExists(db, DatabaseTables.tableWorkers, workerId)) continue;
           try {
-            await _safeUpsertRow(db, DatabaseTables.tableMachineKataiEntries, kMap);
+            await _safeUpsertRow(db, DatabaseTables.tableMachineKataiEntries, kMap, columnCache: tableColumnsCache);
           } catch (_) {}
         }
       }

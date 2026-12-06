@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../database/database_helper.dart';
 import '../database/database_tables.dart';
 import '../../services/cloud_auth_service.dart';
+import '../../services/supabase_service.dart';
 
 class AuthService {
   static const String _authSalt = 'DmLaceSurat_Auth_Salt_2026_Secure';
@@ -231,6 +232,20 @@ class AuthService {
           'last_login_at': now,
         };
 
+        // If switching to a different account on this device, clear previous account's business data first
+        final prevEmailRows = await db.query(
+          DatabaseTables.tableAppSettings,
+          where: 'setting_key = ?',
+          whereArgs: ['auth_last_active_email'],
+          limit: 1,
+        );
+        final prevEmail = prevEmailRows.isNotEmpty
+            ? ((prevEmailRows.first['setting_value'] as String?) ?? '').toLowerCase().trim()
+            : '';
+        if (prevEmail.isNotEmpty && prevEmail != cleanEmail) {
+          await DatabaseHelper.instance.wipeDatabase();
+        }
+
         await db.rawInsert(
           'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
           ['auth_is_logged_in', 'true', now],
@@ -241,6 +256,10 @@ class AuthService {
         );
         await db.rawInsert(
           'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
+          ['auth_last_active_email', cleanEmail, now],
+        );
+        await db.rawInsert(
+          'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
           ['auth_logged_in_name', (cloudUser['name'] as String?) ?? 'User', now],
         );
 
@@ -248,9 +267,13 @@ class AuthService {
         _cachedCurrentUser = restoredUser;
         _cachedUserName = (cloudUser['name'] as String?) ?? 'User';
 
-        // Ensure shop data is restored from cloud so when dashboard opens, bills and parties are ready
+        // Restore snapshot backup if present, AND always pull live multi-tenant tables from Supabase
+        // so workers, attendance, parties, bills, transactions & catalog load immediately on new APK / device!
         try {
-          await CloudAuthService.restoreBackupFromCloud(cleanEmail).timeout(const Duration(seconds: 8));
+          await CloudAuthService.restoreBackupFromCloud(cleanEmail).timeout(const Duration(seconds: 6));
+        } catch (_) {}
+        try {
+          await SupabaseService().pullFromCloud().timeout(const Duration(seconds: 8));
         } catch (_) {}
 
         return (success: true, error: null, user: _cachedCurrentUser);
@@ -277,6 +300,20 @@ class AuthService {
         whereArgs: [userData['id']],
       );
 
+      // If switching to a different account on this device, clear previous account's business data first
+      final prevEmailRows = await db.query(
+        DatabaseTables.tableAppSettings,
+        where: 'setting_key = ?',
+        whereArgs: ['auth_last_active_email'],
+        limit: 1,
+      );
+      final prevEmail = prevEmailRows.isNotEmpty
+          ? ((prevEmailRows.first['setting_value'] as String?) ?? '').toLowerCase().trim()
+          : '';
+      if (prevEmail.isNotEmpty && prevEmail != cleanEmail) {
+        await DatabaseHelper.instance.wipeDatabase();
+      }
+
       await db.rawInsert(
         'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
         ['auth_is_logged_in', 'true', now],
@@ -287,6 +324,10 @@ class AuthService {
       );
       await db.rawInsert(
         'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
+        ['auth_last_active_email', cleanEmail, now],
+      );
+      await db.rawInsert(
+        'INSERT OR REPLACE INTO ${DatabaseTables.tableAppSettings} (setting_key, setting_value, updated_at) VALUES (?, ?, ?)',
         ['auth_logged_in_name', (userData['name'] as String?) ?? 'User', now],
       );
 
@@ -294,7 +335,7 @@ class AuthService {
       _cachedCurrentUser = Map<String, dynamic>.from(userData);
       _cachedUserName = (userData['name'] as String?) ?? 'User';
 
-      // If local documents and parties are empty (e.g. cache cleared), auto-restore from cloud
+      // If local DB is empty (e.g. cache cleared or new APK install), auto-restore backup then pull live cloud tables
       try {
         final docsCount = Sqflite.firstIntValue(
           await db.rawQuery('SELECT COUNT(*) FROM ${DatabaseTables.tableDocuments}'),
@@ -302,9 +343,13 @@ class AuthService {
         final partiesCount = Sqflite.firstIntValue(
           await db.rawQuery('SELECT COUNT(*) FROM ${DatabaseTables.tableParties}'),
         ) ?? 0;
-        if (docsCount == 0 && partiesCount == 0) {
-          await CloudAuthService.restoreBackupFromCloud(cleanEmail).timeout(const Duration(seconds: 8));
+        final workersCount = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM ${DatabaseTables.tableWorkers}'),
+        ) ?? 0;
+        if (docsCount == 0 && partiesCount == 0 && workersCount == 0) {
+          await CloudAuthService.restoreBackupFromCloud(cleanEmail).timeout(const Duration(seconds: 6));
         }
+        await SupabaseService().pullFromCloud().timeout(const Duration(seconds: 8));
       } catch (_) {}
 
       // Keep online cloud updated with latest login timestamp
