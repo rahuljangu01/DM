@@ -285,4 +285,12 @@ class DatabaseTables {
     'CREATE INDEX idx_katai_worker ON $tableMachineKataiEntries (worker_id);',
     'CREATE INDEX idx_payment_worker ON $tableWorkerPayments (worker_id);',
   ];
+
+  /// Active outward sale/receivable documents:
+  /// Includes Kaccha Bills, Tax Invoices, AND active Delivery Challans that have
+  /// not yet been converted into a Bill/Invoice (prevents double-counting).
+  static String activeOutwardDocsWhere([String alias = '']) {
+    final p = alias.isEmpty ? '' : '$alias.';
+    return "(${p}doc_type IN ('kaccha_bill', 'tax_invoice') OR (${p}doc_type = 'challan' AND (${p}notes IS NULL OR ${p}notes NOT LIKE '%[Converted to%') AND ${p}id NOT IN (SELECT original_challan_id FROM $tableDocuments WHERE original_challan_id IS NOT NULL AND is_cancelled = 0)))";
+  }
 }

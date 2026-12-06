@@ -12,6 +12,7 @@ import '../../repositories/document_repository.dart';
 import '../../repositories/party_repository.dart';
 import '../../repositories/transaction_repository.dart';
 import '../../services/supabase_service.dart';
+import '../../widgets/searchable_party_selector.dart';
 
 class PaymentEntryScreen extends StatefulWidget {
   final int? initialPartyId;
@@ -45,10 +46,12 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
   String _txType = 'expense';
   Party? _selectedParty;
   List<Party> _parties = [];
+  List<BusinessDocument> _allOpenDocs = [];
   List<BusinessDocument> _partyDocs = [];
   int? _selectedDocId;
 
   final TextEditingController _amountController = TextEditingController();
+  final TextEditingController _challanNumberController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
   final TextEditingController _customExpenseCategoryController = TextEditingController();
   String _paymentMethod = 'cash'; // 'cash' or 'upi'
@@ -107,20 +110,31 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
     _loadData();
   }
 
-  Future<void> _loadPartyDocs(int? partyId) async {
+  Future<void> _loadPartyDocs(int? partyId, {bool preserveChallanText = false}) async {
     if (partyId == null) {
-      if (mounted) setState(() => _partyDocs = []);
+      if (mounted) {
+        setState(() {
+          _partyDocs = [];
+          if (!preserveChallanText) _challanNumberController.clear();
+        });
+      }
       return;
     }
     final allPartyDocs = await _docRepo.getDocuments(partyId: partyId);
     final openDocs = allPartyDocs
-        .where((d) => !d.isCancelled && (d.remainingBalancePaise > 0 || d.id == _selectedDocId))
+        .where((d) => !d.isCancelled && !d.isConvertedChallan && (d.remainingBalancePaise > 0 || d.id == _selectedDocId))
         .toList();
     if (mounted) {
+      BusinessDocument? preselected;
       setState(() {
         _partyDocs = openDocs;
-        if (_selectedDocId != null && !openDocs.any((d) => d.id == _selectedDocId)) {
-          _selectedDocId = null;
+        if (_selectedDocId != null) {
+          preselected = openDocs.where((d) => d.id == _selectedDocId).firstOrNull;
+          if (preselected == null) {
+            _selectedDocId = null;
+          } else if (!preserveChallanText && _challanNumberController.text.trim().isEmpty) {
+            _challanNumberController.text = preselected!.docNumber;
+          }
         }
       });
     }
@@ -129,15 +143,25 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
     final parties = await _partyRepo.getAllParties();
+    final allDocs = await _docRepo.getDocuments();
+    final openDocs = allDocs
+        .where((d) => !d.isCancelled && !d.isConvertedChallan && d.remainingBalancePaise > 0)
+        .toList();
 
     Party? matchedParty;
     if (widget.initialPartyId != null) {
       matchedParty = parties.where((p) => p.id == widget.initialPartyId).firstOrNull;
+    } else if (widget.initialRelatedDocId != null) {
+      final initialDoc = allDocs.where((d) => d.id == widget.initialRelatedDocId).firstOrNull;
+      if (initialDoc != null) {
+        matchedParty = parties.where((p) => p.id == initialDoc.partyId).firstOrNull;
+      }
     }
 
     if (mounted) {
       setState(() {
         _parties = parties;
+        _allOpenDocs = openDocs;
         _selectedParty = matchedParty;
         _isLoading = false;
       });
@@ -148,9 +172,51 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
   @override
   void dispose() {
     _amountController.dispose();
+    _challanNumberController.dispose();
     _notesController.dispose();
     _customExpenseCategoryController.dispose();
     super.dispose();
+  }
+
+  BusinessDocument? get _selectedDoc {
+    if (_selectedDocId == null) return null;
+    return _partyDocs.where((d) => d.id == _selectedDocId).firstOrNull ??
+        _allOpenDocs.where((d) => d.id == _selectedDocId).firstOrNull;
+  }
+
+  void _onChallanNumberChanged(String raw) {
+    final q = raw.trim().toLowerCase();
+    if (q.isEmpty) {
+      setState(() => _selectedDocId = null);
+      return;
+    }
+
+    BusinessDocument? findMatch(List<BusinessDocument> list) {
+      return list.where((d) => d.docNumber.toLowerCase() == q).firstOrNull ??
+          list.where((d) => d.docNumber.toLowerCase().endsWith('-$q') || d.docNumber.toLowerCase().endsWith('/$q')).firstOrNull;
+    }
+
+    final matched = findMatch(_partyDocs) ?? findMatch(_allOpenDocs);
+    if (matched == null) {
+      if (_selectedDocId != null) {
+        setState(() => _selectedDocId = null);
+      }
+      return;
+    }
+
+    final matchedParty = (_selectedParty?.id == matched.partyId)
+        ? _selectedParty
+        : _parties.where((p) => p.id == matched.partyId).firstOrNull;
+
+    setState(() {
+      _selectedDocId = matched.id;
+      if (matchedParty != null && _selectedParty?.id != matchedParty.id) {
+        _selectedParty = matchedParty;
+      }
+    });
+    if (matchedParty != null && !_partyDocs.any((d) => d.id == matched.id)) {
+      _loadPartyDocs(matchedParty.id, preserveChallanText: true);
+    }
   }
 
   Future<void> _selectDate() async {
@@ -294,6 +360,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           : (_txType == 'expense' ? expenseCat : null);
 
       final targetDocId = _txType == 'expense' ? null : (_selectedDocId ?? widget.initialRelatedDocId);
+      final typedRef = _challanNumberController.text.trim();
 
       final tx = BusinessTransaction(
         transactionDate: DateFormatter.toIso(_txDate).substring(0, 10),
@@ -302,6 +369,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         transactionType: _txType,
         amountPaise: CurrencyFormatter.rupeesToPaise(amountRupees),
         paymentMethod: _paymentMethod,
+        referenceNumber: typedRef.isNotEmpty ? typedRef : null,
         relatedDocId: targetDocId,
         expenseCategory: expenseCat,
         notes: notesText,
@@ -709,41 +777,57 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
               ],
             ),
             const SizedBox(height: 7),
-            DropdownButtonFormField<Party>(
-              initialValue: _selectedParty,
-              isExpanded: true,
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                prefixIcon: const Icon(Icons.person_outline_rounded, size: 20, color: Color(0xFF64748B)),
-              ),
-              items: _parties.map((p) {
-                return DropdownMenuItem<Party>(
-                  value: p,
-                  child: Text(
-                    '${p.name} (${lang.tr(en: 'Due', hi: 'बाकी')}: ${CurrencyFormatter.format(p.currentBalanceRupees)})',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                );
-              }).toList(),
-              onChanged: (p) {
+            SearchablePartySelector(
+              selectedParty: _selectedParty,
+              parties: _parties,
+              showBalance: true,
+              labelText: _txType == 'supplier_payment'
+                  ? lang.tr(en: 'Select Supplier / Party', hi: 'व्यापारी / पार्टी चुनें')
+                  : lang.tr(en: 'Select Customer / Party', hi: 'पार्टी का नाम चुनें / खोजें'),
+              searchHintText: lang.tr(en: 'Search party name or phone...', hi: 'पार्टी का नाम या नंबर लिखकर खोजें...'),
+              emptyText: lang.tr(en: 'No matching party found', hi: 'कोई पार्टी नहीं मिली'),
+              onSelected: (p) {
                 setState(() {
                   _selectedParty = p;
                   _selectedDocId = null;
+                  _challanNumberController.clear();
                 });
-                _loadPartyDocs(p?.id);
+                _loadPartyDocs(p.id);
               },
               validator: (p) => p == null ? lang.tr(en: 'Select party', hi: 'पार्टी चुनें') : null,
             ),
-            if (_partyDocs.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                lang.tr(en: 'Link to Challan / Bill (Optional)', hi: 'चालान / बिल नंबर से जोड़ें (वैकल्पिक)'),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF475569)),
+            const SizedBox(height: 12),
+            Text(
+              lang.tr(
+                en: 'Challan / Bill Number (Type to auto-match)',
+                hi: 'चालान / बिल नंबर डालें (डालते ही चालान से जुड़ जाएगा)',
               ),
-              const SizedBox(height: 6),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF475569)),
+            ),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _challanNumberController,
+              onChanged: _onChallanNumberChanged,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                hintText: lang.tr(en: 'e.g. 191 or CH-2026-001', hi: 'उदा. 191 या CH-2026-001'),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                prefixIcon: const Icon(Icons.tag_rounded, size: 19, color: Color(0xFF64748B)),
+                suffixIcon: _challanNumberController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          _challanNumberController.clear();
+                          setState(() => _selectedDocId = null);
+                        },
+                      )
+                    : null,
+              ),
+            ),
+            if (_partyDocs.isNotEmpty) ...[
+              const SizedBox(height: 8),
               DropdownButtonFormField<int?>(
                 initialValue: _selectedDocId,
                 isExpanded: true,
@@ -776,16 +860,22 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                 onChanged: (docId) {
                   setState(() {
                     _selectedDocId = docId;
-                    if (docId != null && _amountController.text.trim().isEmpty) {
+                    if (docId == null) {
+                      _challanNumberController.clear();
+                    } else {
                       final matched = _partyDocs.where((d) => d.id == docId).firstOrNull;
-                      if (matched != null && matched.remainingBalanceRupees > 0) {
-                        _amountController.text = matched.remainingBalanceRupees.toStringAsFixed(0);
+                      if (matched != null) {
+                        _challanNumberController.text = matched.docNumber;
+                        if (_amountController.text.trim().isEmpty && matched.remainingBalanceRupees > 0) {
+                          _amountController.text = matched.remainingBalanceRupees.toStringAsFixed(0);
+                        }
                       }
                     }
                   });
                 },
               ),
             ],
+            if (_selectedDoc != null) _buildSelectedDocImpactCard(_selectedDoc!, lang),
             const SizedBox(height: 16),
           ],
 
@@ -797,6 +887,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           const SizedBox(height: 7),
           TextFormField(
             controller: _amountController,
+            onChanged: (_) => setState(() {}),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
             decoration: InputDecoration(
@@ -889,50 +980,9 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                       ),
                       child: Row(
                         children: [
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setState(() => _paymentMethod = 'cash'),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: _paymentMethod == 'cash' ? const Color(0xFF0F172A) : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    lang.tr(en: '💵 Cash', hi: '💵 नकद'),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: _paymentMethod == 'cash' ? const Color(0xFFFDE047) : const Color(0xFF475569),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setState(() => _paymentMethod = 'upi'),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: _paymentMethod == 'upi' ? const Color(0xFF0F172A) : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    '📱 UPI',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: _paymentMethod == 'upi' ? const Color(0xFF38BDF8) : const Color(0xFF475569),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                          _buildModeOption('cash', lang.tr(en: '💵 Cash', hi: '💵 नकद'), const Color(0xFFFDE047)),
+                          _buildModeOption('upi', '📱 UPI', const Color(0xFF38BDF8)),
+                          _buildModeOption('bank', lang.tr(en: '🏦 Bank', hi: '🏦 बैंक'), const Color(0xFF4ADE80)),
                         ],
                       ),
                     ),
@@ -961,6 +1011,105 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
               prefixIcon: const Icon(Icons.edit_note_rounded, size: 20, color: Color(0xFF64748B)),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeOption(String method, String label, Color activeTextColor) {
+    final isSelected = _paymentMethod == method;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _paymentMethod = method),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFF0F172A) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: isSelected ? activeTextColor : const Color(0xFF475569),
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectedDocImpactCard(BusinessDocument doc, LanguageProvider lang) {
+    final enteredRupees = CurrencyFormatter.parseDouble(_amountController.text.trim());
+    final enteredPaise = CurrencyFormatter.rupeesToPaise(enteredRupees);
+    final newPaidPaise = (doc.paidAmountPaise + enteredPaise).clamp(0, doc.grandTotalPaise);
+    final newRemainingPaise = (doc.grandTotalPaise - newPaidPaise).clamp(0, doc.grandTotalPaise);
+    final willBePaid = doc.grandTotalPaise > 0 && newPaidPaise >= doc.grandTotalPaise;
+    final kind = doc.isChallan ? lang.tr(en: 'Challan', hi: 'चालान') : lang.tr(en: 'Bill', hi: 'बिल');
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: willBePaid ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: willBePaid ? const Color(0xFF86EFAC) : const Color(0xFFFCD34D),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$kind #${doc.docNumber} • ${lang.tr(en: 'Total:', hi: 'कुल:')} ${CurrencyFormatter.formatPaise(doc.grandTotalPaise, showDecimals: false)}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: willBePaid ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  willBePaid
+                      ? lang.tr(en: 'WILL MARK PAID ✔', hi: 'पेमेंट पूरा होगा ✔')
+                      : lang.tr(en: 'PARTIAL (NOT PAID)', hi: 'आंशिक (बाकी रहेगा)'),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: willBePaid ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${lang.tr(en: 'Current Due:', hi: 'अभी बाकी:')} ${CurrencyFormatter.formatPaise(doc.remainingBalancePaise, showDecimals: false)}',
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+              ),
+              Text(
+                '${lang.tr(en: 'After Entry Due:', hi: 'बाद में बाकी:')} ${CurrencyFormatter.formatPaise(newRemainingPaise, showDecimals: false)}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  color: willBePaid ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+                ),
+              ),
+            ],
           ),
         ],
       ),

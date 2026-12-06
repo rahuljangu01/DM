@@ -102,13 +102,26 @@ void main() {
     expect(updatedBill?.paymentStatus, 'paid');
   });
 
-  test('Delivery challan does not create sales revenue or increase party balance until converted', () async {
+  test('Delivery challan updates party balance and sales without double-counting after conversion', () async {
     final customerId = await partyRepo.insertParty(Party(
       name: 'Shree Krishna Boutiques',
       type: 'customer',
       openingBalancePaise: 0,
       balanceType: 'receivable',
     ));
+
+    // Zero-amount challan must stay unpaid, never false 'paid'
+    final zeroChallanId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'DC-ZERO',
+        docType: 'challan',
+        partyId: customerId,
+        docDate: '2026-10-25',
+      ),
+    );
+    final zeroDoc = await docRepo.getDocumentById(zeroChallanId);
+    expect(zeroDoc?.paymentStatus, 'unpaid');
+    expect(zeroDoc?.isSettledPaid, false);
 
     // Create Delivery Challan for ₹ 8,000 worth of lace
     final challanId = await docRepo.createDocument(
@@ -128,9 +141,12 @@ void main() {
       ),
     );
 
-    // Party balance must still be 0! Challans do NOT create accounting revenue
+    // Active unconverted Challan must reflect in party balance and dashboard receivables/sales
     var party = await partyRepo.getPartyById(customerId);
-    expect(party?.currentBalanceRupees, 0.0);
+    expect(party?.currentBalanceRupees, 8000.0);
+    var summary = await dashboardRepo.getDashboardSummary(period: 'all');
+    expect(summary.totalReceivables, 8000.0);
+    expect(summary.todaySales, 8000.0);
 
     // Now convert the Challan into a Kaccha Bill
     final convertedBillId = await docRepo.convertChallanToInvoice(
@@ -140,13 +156,97 @@ void main() {
 
     expect(convertedBillId, isNotNull);
 
-    // Now party balance must reflect the billed ₹ 8,000
+    // Party balance & sales must remain ₹ 8,000 (no double counting with converted challan)
     party = await partyRepo.getPartyById(customerId);
     expect(party?.currentBalanceRupees, 8000.0);
+    summary = await dashboardRepo.getDashboardSummary(period: 'all');
+    expect(summary.totalReceivables, 8000.0);
+    expect(summary.todaySales, 8000.0);
 
     final convertedBill = await docRepo.getDocumentById(convertedBillId);
     expect(convertedBill?.isConvertedFromChallan, true);
     expect(convertedBill?.originalChallanId, challanId);
+  });
+
+  test('Challan payment updates due, received, partial status and final paid status accurately', () async {
+    final partyId = await partyRepo.insertParty(Party(
+      name: 'Mahalaxmi Laces',
+      type: 'customer',
+      openingBalancePaise: 0,
+      balanceType: 'receivable',
+    ));
+
+    final challanId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: '191',
+        docType: 'challan',
+        partyId: partyId,
+        docDate: DateTime.now().toIso8601String().substring(0, 10),
+        items: [
+          DocumentItem(
+            itemName: 'Design 30 - 18 Mtr',
+            quantity: 100,
+            unit: 'Pcs',
+            ratePaise: CurrencyFormatter.rupeesToPaise(500.0),
+          ),
+        ],
+      ),
+    );
+
+    // Initially ₹50,000 due, unpaid
+    var doc = await docRepo.getDocumentById(challanId);
+    expect(doc?.grandTotalRupees, 50000.0);
+    expect(doc?.remainingBalanceRupees, 50000.0);
+    expect(doc?.paymentStatus, 'unpaid');
+    expect((await partyRepo.getPartyById(partyId))?.currentBalanceRupees, 50000.0);
+
+    // Pay ₹30,000 against Challan #191
+    await txRepo.insertTransaction(
+      BusinessTransaction(
+        transactionDate: DateTime.now().toIso8601String().substring(0, 10),
+        partyId: partyId,
+        transactionType: 'customer_receipt',
+        amountPaise: CurrencyFormatter.rupeesToPaise(30000.0),
+        paymentMethod: 'upi',
+        referenceNumber: '191',
+        relatedDocId: challanId,
+      ),
+      allocatedDocId: challanId,
+    );
+
+    doc = await docRepo.getDocumentById(challanId);
+    expect(doc?.paidAmountRupees, 30000.0);
+    expect(doc?.remainingBalanceRupees, 20000.0);
+    expect(doc?.paymentStatus, 'partial');
+    expect(doc?.isSettledPaid, false);
+
+    // Party balance = 20,000, Dashboard Receivables = 20,000, Dashboard Receipts = 30,000
+    expect((await partyRepo.getPartyById(partyId))?.currentBalanceRupees, 20000.0);
+    var dash = await dashboardRepo.getDashboardSummary(period: 'all');
+    expect(dash.totalReceivables, 20000.0);
+    expect(dash.todayReceipts, 30000.0);
+    expect(dash.todaySales, 50000.0);
+
+    // Pay remaining ₹20,000 against Challan #191 -> Paid!
+    await txRepo.insertTransaction(
+      BusinessTransaction(
+        transactionDate: DateTime.now().toIso8601String().substring(0, 10),
+        partyId: partyId,
+        transactionType: 'customer_receipt',
+        amountPaise: CurrencyFormatter.rupeesToPaise(20000.0),
+        paymentMethod: 'cash',
+        referenceNumber: '191',
+        relatedDocId: challanId,
+      ),
+      allocatedDocId: challanId,
+    );
+
+    doc = await docRepo.getDocumentById(challanId);
+    expect(doc?.paidAmountRupees, 50000.0);
+    expect(doc?.remainingBalanceRupees, 0.0);
+    expect(doc?.paymentStatus, 'paid');
+    expect(doc?.isSettledPaid, true);
+    expect((await partyRepo.getPartyById(partyId))?.currentBalanceRupees, 0.0);
   });
 
   test('Cash and Bank transfers preserve total liquid funds without creating fake income/expense', () async {

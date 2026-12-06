@@ -38,7 +38,8 @@ class _PartyLedgerScreenState extends State<PartyLedgerScreen> {
   Party? _party;
   List<Map<String, dynamic>> _ledgerEntries = [];
   List<BusinessDocument> _partyChallans = [];
-  bool _showChallansPanel = false;
+  bool _showChallansPanel = true;
+  String _ledgerFilter = 'all'; // 'all', 'challans', 'bills_payments'
   bool _isLoading = true;
 
   @override
@@ -706,134 +707,384 @@ Thank You! • DM Lace Surat
           // Total Challan Summary Bar for this Party
           _buildPartyChallanSummaryCard(lang),
 
-          // Ledger Table / List Header
+          // Filter Tabs: All | Only Challans | Bills & Payments
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: AppColors.surfaceMuted,
-            child: const Row(
+            color: AppColors.surfaceWhite,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: Row(
               children: [
-                Expanded(flex: 3, child: Text('Date & Detail', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
-                Expanded(flex: 2, child: Text('Debit (+)', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
-                Expanded(flex: 2, child: Text('Credit (-)', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
-                Expanded(flex: 2, child: Text('Balance', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
+                _buildFilterTab(
+                  id: 'all',
+                  label: lang.tr(en: 'All (${_ledgerEntries.length})', hi: 'सभी (${_ledgerEntries.length})'),
+                ),
+                const SizedBox(width: 8),
+                _buildFilterTab(
+                  id: 'challans',
+                  label: lang.tr(
+                    en: 'Only Challans (${_partyChallans.length})',
+                    hi: 'केवल चालान (${_partyChallans.length})',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildFilterTab(
+                  id: 'bills_payments',
+                  label: lang.tr(en: 'Bills & Pay', hi: 'बिल / पेमेंट'),
+                ),
               ],
             ),
           ),
 
-          // Ledger Entries
-          Expanded(
-            child: _ledgerEntries.isEmpty
-                ? const EmptyState(
-                    icon: Icons.history_rounded,
-                    title: 'No Ledger Entries',
-                    message: 'No bills, challans, or payments recorded for this party yet.',
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    itemCount: _ledgerEntries.length,
-                    separatorBuilder: (context, index) => const Divider(height: 1, indent: 16, endIndent: 16),
-                    itemBuilder: (context, index) {
-                      final item = _ledgerEntries[index];
-                      final isChallan = item['is_challan'] == true;
-                      final debitPaise = item['debit_paise'] as int;
-                      final creditPaise = item['credit_paise'] as int;
-                      final runningPaise = item['running_balance_paise'] as int;
-                      final challanAmtPaise = (item['challan_amount_paise'] as int?) ?? 0;
-                      final dateStr = item['date'] as String;
+          if (_ledgerFilter == 'challans')
+            Expanded(
+              child: _partyChallans.isEmpty
+                  ? EmptyState(
+                      icon: Icons.local_shipping_outlined,
+                      title: lang.tr(en: 'No Challans Yet', hi: 'कोई चालान नहीं'),
+                      message: lang.tr(
+                        en: 'No delivery challans recorded for this party yet.',
+                        hi: 'इस पार्टी के लिए अभी तक कोई चालान नहीं बना है।',
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
+                      itemCount: _partyChallans.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) => _buildPartyChallanCard(_partyChallans[index], lang),
+                    ),
+            )
+          else ...[
+            // Ledger Table / List Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: AppColors.surfaceMuted,
+              child: const Row(
+                children: [
+                  Expanded(flex: 3, child: Text('Date & Detail', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
+                  Expanded(flex: 2, child: Text('Debit (+)', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
+                  Expanded(flex: 2, child: Text('Credit (-)', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
+                  Expanded(flex: 2, child: Text('Balance', textAlign: TextAlign.right, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary))),
+                ],
+              ),
+            ),
 
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Date & Description
-                            Expanded(
-                              flex: 3,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    DateFormatter.format(DateFormatter.parse(dateStr)),
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    item['description'] as String,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: isChallan ? AppColors.secondaryNavy : AppColors.textPrimary,
+            // Ledger Entries
+            Expanded(
+              child: _filteredLedgerEntries.isEmpty
+                  ? const EmptyState(
+                      icon: Icons.history_rounded,
+                      title: 'No Ledger Entries',
+                      message: 'No bills, challans, or payments recorded for this party yet.',
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemCount: _filteredLedgerEntries.length,
+                      separatorBuilder: (context, index) => const Divider(height: 1, indent: 16, endIndent: 16),
+                      itemBuilder: (context, index) {
+                        final item = _filteredLedgerEntries[index];
+                        final isChallan = item['is_challan'] == true;
+                        final isConverted = item['is_converted'] == true;
+                        final debitPaise = item['debit_paise'] as int;
+                        final creditPaise = item['credit_paise'] as int;
+                        final runningPaise = item['running_balance_paise'] as int;
+                        final challanAmtPaise = (item['challan_amount_paise'] as int?) ?? 0;
+                        final dateStr = item['date'] as String;
+
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Date & Description
+                              Expanded(
+                                flex: 3,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      DateFormatter.format(DateFormatter.parse(dateStr)),
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted),
                                     ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item['description'] as String,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: isChallan ? AppColors.secondaryNavy : AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              // Debit
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  debitPaise > 0
+                                      ? CurrencyFormatter.formatPaise(debitPaise, showDecimals: false)
+                                      : (isChallan && challanAmtPaise > 0
+                                          ? CurrencyFormatter.formatPaise(challanAmtPaise, showDecimals: false)
+                                          : '-'),
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isChallan ? AppColors.secondaryNavy : AppColors.textPrimary,
                                   ),
-                                ],
-                              ),
-                            ),
-
-                            // Debit
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                debitPaise > 0
-                                    ? CurrencyFormatter.formatPaise(debitPaise, showDecimals: false)
-                                    : (isChallan && challanAmtPaise > 0
-                                        ? CurrencyFormatter.formatPaise(challanAmtPaise, showDecimals: false)
-                                        : '-'),
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: isChallan ? AppColors.secondaryNavy : AppColors.textPrimary,
                                 ),
                               ),
-                            ),
 
-                            // Credit
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                creditPaise > 0 ? CurrencyFormatter.formatPaise(creditPaise, showDecimals: false) : '-',
-                                textAlign: TextAlign.right,
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.successGreen),
-                              ),
-                            ),
-
-                            // Running Balance
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                isChallan
-                                    ? ((item['remaining_balance_paise'] as int? ?? 0) <= 0 && challanAmtPaise > 0
-                                        ? 'Paid ✔'
-                                        : '(Challan)')
-                                    : CurrencyFormatter.formatPaise(runningPaise.abs(), showDecimals: false),
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: isChallan
-                                      ? ((item['remaining_balance_paise'] as int? ?? 0) <= 0 && challanAmtPaise > 0
-                                          ? AppColors.receivableGreen
-                                          : AppColors.textMuted)
-                                      : (runningPaise >= 0 ? AppColors.receivableGreen : AppColors.payableRed),
+                              // Credit
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  creditPaise > 0 ? CurrencyFormatter.formatPaise(creditPaise, showDecimals: false) : '-',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.successGreen),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-          ),
+
+                              // Running Balance
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  isConverted
+                                      ? '(Converted)'
+                                      : CurrencyFormatter.formatPaise(runningPaise.abs(), showDecimals: false),
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: isConverted
+                                        ? AppColors.textMuted
+                                        : (runningPaise >= 0 ? AppColors.receivableGreen : AppColors.payableRed),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
         ],
       ),
     );
   }
 
+  List<Map<String, dynamic>> get _filteredLedgerEntries {
+    if (_ledgerFilter == 'bills_payments') {
+      return _ledgerEntries.where((e) => e['is_challan'] != true).toList();
+    }
+    return _ledgerEntries;
+  }
+
+  Widget _buildFilterTab({required String id, required String label}) {
+    final selected = _ledgerFilter == id;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _ledgerFilter = id),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primaryNavy : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? AppColors.primaryNavy : const Color(0xFFE2E8F0),
+            ),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: selected ? AppColors.primaryGold : const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _payChallan(BusinessDocument c) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PaymentEntryScreen(
+          initialPartyId: _party!.id,
+          initialTxType: 'customer_receipt',
+          initialRelatedDocId: c.id,
+          initialAmountRupees: c.remainingBalancePaise > 0
+              ? c.remainingBalanceRupees
+              : (c.grandTotalPaise > 0 ? c.grandTotalRupees : null),
+        ),
+      ),
+    );
+    _loadLedger();
+  }
+
+  Future<void> _deleteChallanFromParty(BusinessDocument c, LanguageProvider lang) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmationDialog(
+        title: lang.tr(en: 'Delete Challan?', hi: 'चालान डिलीट करें?'),
+        message: lang.tr(
+          en: 'Delete Challan #${c.docNumber}? It will move to Recycle Bin and update party balance.',
+          hi: 'क्या चालान #${c.docNumber} डिलीट करना है? यह रीसायकल बिन में जाएगा और पार्टी का हिसाब अपडेट होगा।',
+        ),
+        confirmText: lang.tr(en: 'Delete', hi: 'डिलीट करें'),
+        isDestructive: true,
+      ),
+    );
+    if (confirmed == true && c.id != null) {
+      await _docRepo.deleteDocument(c.id!);
+      _loadLedger();
+    }
+  }
+
+  Widget _buildPartyChallanCard(BusinessDocument c, LanguageProvider lang) {
+    final isPaid = c.isSettledPaid;
+    final isPartial = !isPaid && c.paidAmountPaise > 0 && c.remainingBalancePaise > 0;
+    final isConverted = c.isConvertedChallan;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isPaid
+              ? const Color(0xFF86EFAC)
+              : (isPartial ? const Color(0xFFFCD34D) : const Color(0xFFE2E8F0)),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => BillDetailScreen(documentId: c.id!)),
+          );
+          _loadLedger();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '#${c.docNumber}',
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.primaryNavy),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    DateFormatter.format(DateFormatter.parse(c.docDate)),
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isConverted
+                          ? const Color(0xFFE2E8F0)
+                          : (isPaid
+                              ? const Color(0xFFDCFCE7)
+                              : (isPartial ? const Color(0xFFFEF3C7) : const Color(0xFFFEE2E2))),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isConverted
+                          ? lang.tr(en: 'Converted', hi: 'बिल बन गया')
+                          : (isPaid
+                              ? lang.tr(en: 'PAID ✔', hi: 'पेमेंट हो गया ✔')
+                              : (isPartial
+                                  ? lang.tr(en: 'PARTIAL', hi: 'आंशिक बाकी')
+                                  : lang.tr(en: 'UNPAID', hi: 'बाकी'))),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: isConverted
+                            ? const Color(0xFF475569)
+                            : (isPaid
+                                ? const Color(0xFF15803D)
+                                : (isPartial ? const Color(0xFFB45309) : const Color(0xFFDC2626))),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${lang.tr(en: 'Total:', hi: 'कुल:')} ${CurrencyFormatter.formatPaise(c.grandTotalPaise, showDecimals: false)}',
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.primaryNavy),
+                        ),
+                        if (c.paidAmountPaise > 0 || (!isPaid && !isConverted))
+                          Text(
+                            isPaid
+                                ? lang.tr(en: 'Fully Settled', hi: 'पूरा जमा हो गया')
+                                : '${lang.tr(en: 'Paid:', hi: 'जमा:')} ${CurrencyFormatter.formatPaise(c.paidAmountPaise, showDecimals: false)}  •  ${lang.tr(en: 'Due:', hi: 'बाकी:')} ${CurrencyFormatter.formatPaise(c.remainingBalancePaise, showDecimals: false)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: isPaid ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (!isPaid && !isConverted)
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryGold,
+                        foregroundColor: AppColors.primaryNavy,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      icon: const Icon(Icons.payments_rounded, size: 14),
+                      label: Text(
+                        lang.tr(en: 'Pay', hi: 'पेमेंट लें'),
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+                      ),
+                      onPressed: () => _payChallan(c),
+                    ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFDC2626)),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    tooltip: lang.tr(en: 'Delete Challan', hi: 'चालान डिलीट करें'),
+                    onPressed: () => _deleteChallanFromParty(c, lang),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildPartyChallanSummaryCard(LanguageProvider lang) {
-    final totalCount = _partyChallans.length;
-    final totalPaise = _partyChallans.fold<int>(0, (sum, c) => sum + c.grandTotalPaise);
-    final paidPaise = _partyChallans.fold<int>(0, (sum, c) => sum + c.paidAmountPaise);
-    final duePaise = _partyChallans.fold<int>(0, (sum, c) => sum + c.remainingBalancePaise);
+    final activeChallans = _partyChallans.where((c) => !c.isConvertedChallan).toList();
+    final totalCount = activeChallans.length;
+    final totalPaise = activeChallans.fold<int>(0, (sum, c) => sum + c.grandTotalPaise);
+    final paidPaise = activeChallans.fold<int>(0, (sum, c) => sum + c.paidAmountPaise);
+    final duePaise = activeChallans.fold<int>(0, (sum, c) => sum + c.remainingBalancePaise);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -922,10 +1173,12 @@ Thank You! • DM Lace Surat
               Expanded(
                 child: _buildChallanMetricCell(
                   label: lang.tr(en: 'Due', hi: 'बाकी चालान'),
-                  value: duePaise > 0
-                      ? CurrencyFormatter.formatPaise(duePaise, showDecimals: false)
-                      : lang.tr(en: 'Paid ✔', hi: 'चुकता ✔'),
-                  color: duePaise > 0 ? const Color(0xFFDC2626) : const Color(0xFF15803D),
+                  value: totalCount == 0
+                      ? '₹0'
+                      : (duePaise <= 0 && totalPaise > 0
+                          ? lang.tr(en: 'Paid ✔', hi: 'चुकता ✔')
+                          : CurrencyFormatter.formatPaise(duePaise, showDecimals: false)),
+                  color: duePaise > 0 ? const Color(0xFFDC2626) : (totalCount > 0 && totalPaise > 0 ? const Color(0xFF15803D) : AppColors.textMuted),
                 ),
               ),
             ],
@@ -933,7 +1186,9 @@ Thank You! • DM Lace Surat
           if (_showChallansPanel && _partyChallans.isNotEmpty) ...[
             const Divider(height: 16),
             ..._partyChallans.map((c) {
-              final isPaid = c.paymentStatus == 'paid' || (c.grandTotalPaise > 0 && c.remainingBalancePaise <= 0);
+              final isPaid = c.isSettledPaid;
+              final isPartial = !isPaid && c.paidAmountPaise > 0 && c.remainingBalancePaise > 0;
+              final isConverted = c.isConvertedChallan;
               return InkWell(
                 onTap: () async {
                   await Navigator.of(context).push(
@@ -946,34 +1201,65 @@ Thank You! • DM Lace Surat
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          '#${c.docNumber} • ${DateFormatter.format(DateFormatter.parse(c.docDate))}',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
-                          overflow: TextOverflow.ellipsis,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '#${c.docNumber} • ${DateFormatter.format(DateFormatter.parse(c.docDate))}',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (isPartial)
+                              Text(
+                                '${lang.tr(en: 'Due:', hi: 'बाकी:')} ${CurrencyFormatter.formatPaise(c.remainingBalancePaise, showDecimals: false)}',
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                              ),
+                          ],
                         ),
                       ),
                       Text(
                         CurrencyFormatter.formatPaise(c.grandTotalPaise, showDecimals: false),
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.primaryNavy),
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isPaid ? const Color(0xFFDCFCE7) : const Color(0xFFFEF2F2),
+                      const SizedBox(width: 6),
+                      if (!isPaid && !isConverted)
+                        InkWell(
+                          onTap: () => _payChallan(c),
                           borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          isPaid
-                              ? lang.tr(en: 'Paid ✔', hi: 'हो गया ✔')
-                              : lang.tr(en: 'Due', hi: 'बाकी'),
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            color: isPaid ? const Color(0xFF15803D) : const Color(0xFFDC2626),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryGold,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              lang.tr(en: 'Pay', hi: 'पेमेंट लें'),
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.primaryNavy,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isPaid ? const Color(0xFFDCFCE7) : const Color(0xFFE2E8F0),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            isPaid
+                                ? lang.tr(en: 'Paid ✔', hi: 'हो गया ✔')
+                                : lang.tr(en: 'Converted', hi: 'बिल बन गया'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: isPaid ? const Color(0xFF15803D) : const Color(0xFF475569),
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),

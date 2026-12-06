@@ -453,7 +453,7 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
       );
     }
 
-    final isPaid = _doc!.remainingBalancePaise == 0;
+    final isPaid = _doc!.isSettledPaid;
 
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,

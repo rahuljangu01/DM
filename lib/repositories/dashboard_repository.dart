@@ -92,11 +92,11 @@ class DashboardRepository {
       }
     } else {
       // Specific period: calculate credit extended on bills in this period and supplier dues
-      // A. Receivables in period: Unpaid balance from bills issued in this period
+      // A. Receivables in period: Unpaid balance from bills & unconverted challans issued in this period
       final periodRecvRes = await db.rawQuery('''
         SELECT SUM(remaining_balance_paise) as total_unpaid, COUNT(DISTINCT party_id) as party_cnt
         FROM ${DatabaseTables.tableDocuments}
-        WHERE doc_date >= ? AND doc_date <= ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+        WHERE doc_date >= ? AND doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
       ''', [startFilterDate, todayStr]);
       totalReceivables = ((periodRecvRes.first['total_unpaid'] as num?)?.toDouble() ?? 0.0) / 100.0;
       customerCount = (periodRecvRes.first['party_cnt'] as num?)?.toInt() ?? 0;
@@ -178,17 +178,17 @@ class DashboardRepository {
       if (bankBalance < 0) bankBalance = 0.0;
     }
 
-    // 5. Sales in period (Kaccha bills and tax invoices)
+    // 5. Sales in period (Kaccha bills, tax invoices, and unconverted delivery challans)
     final salesRes = startFilterDate != null
         ? await db.rawQuery('''
             SELECT SUM(grand_total_paise) as total
             FROM ${DatabaseTables.tableDocuments}
-            WHERE doc_date >= ? AND doc_date <= ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+            WHERE doc_date >= ? AND doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
           ''', [startFilterDate, todayStr])
         : await db.rawQuery('''
             SELECT SUM(grand_total_paise) as total
             FROM ${DatabaseTables.tableDocuments}
-            WHERE doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+            WHERE ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
           ''');
     final periodSales = ((salesRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -210,7 +210,7 @@ class DashboardRepository {
     final overdueRes = await db.rawQuery('''
       SELECT COUNT(*) as count, SUM(remaining_balance_paise) as total
       FROM ${DatabaseTables.tableDocuments}
-      WHERE due_date IS NOT NULL AND due_date < ? AND payment_status != 'paid' AND is_cancelled = 0
+      WHERE due_date IS NOT NULL AND due_date < ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND payment_status != 'paid' AND is_cancelled = 0
     ''', [todayStr]);
     final overdueCount = (overdueRes.first['count'] as num?)?.toInt() ?? 0;
     final overdueAmount = ((overdueRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
@@ -226,7 +226,7 @@ class DashboardRepository {
       final mSalesRes = await db.rawQuery('''
         SELECT SUM(grand_total_paise) as total
         FROM ${DatabaseTables.tableDocuments}
-        WHERE doc_date LIKE ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+        WHERE doc_date LIKE ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
       ''', ['$monthPrefix%']);
       final mSales = ((mSalesRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -265,7 +265,7 @@ class DashboardRepository {
       final dSalesRes = await db.rawQuery('''
         SELECT SUM(grand_total_paise) as total
         FROM ${DatabaseTables.tableDocuments}
-        WHERE doc_date = ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+        WHERE doc_date = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
       ''', [dayStr]);
       final dSales = ((dSalesRes.first['total'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -357,12 +357,12 @@ class DashboardRepository {
           ? await db.rawQuery('''
               SELECT SUM(grand_total_paise) as total_sales
               FROM ${DatabaseTables.tableDocuments}
-              WHERE doc_date >= ? AND doc_date <= ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+              WHERE doc_date >= ? AND doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
             ''', [startFilterDate, todayStr])
           : await db.rawQuery('''
               SELECT SUM(grand_total_paise) as total_sales
               FROM ${DatabaseTables.tableDocuments}
-              WHERE doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+              WHERE ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
             ''');
       final periodSalesTotal = ((pnlSalesRes.first['total_sales'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
@@ -385,14 +385,14 @@ class DashboardRepository {
               FROM ${DatabaseTables.tableDocumentItems} di
               JOIN ${DatabaseTables.tableDocuments} d ON di.document_id = d.id
               LEFT JOIN ${DatabaseTables.tableInventoryItems} inv ON di.inventory_item_id = inv.id
-              WHERE d.doc_date >= ? AND d.doc_date <= ? AND d.doc_type IN ('kaccha_bill', 'tax_invoice') AND d.is_cancelled = 0
+              WHERE d.doc_date >= ? AND d.doc_date <= ? AND ${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
             ''', [startFilterDate, todayStr])
           : await db.rawQuery('''
               SELECT SUM(di.quantity * COALESCE(inv.purchase_rate_paise, di.rate_paise * 0.65)) as total_cost
               FROM ${DatabaseTables.tableDocumentItems} di
               JOIN ${DatabaseTables.tableDocuments} d ON di.document_id = d.id
               LEFT JOIN ${DatabaseTables.tableInventoryItems} inv ON di.inventory_item_id = inv.id
-              WHERE d.doc_type IN ('kaccha_bill', 'tax_invoice') AND d.is_cancelled = 0
+              WHERE ${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0
             ''');
       final totalCost = ((costRes.first['total_cost'] as num?)?.toDouble() ?? 0.0) / 100.0;
 

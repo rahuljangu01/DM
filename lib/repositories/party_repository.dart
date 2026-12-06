@@ -236,11 +236,11 @@ class PartyRepository {
         ? partyMap.openingBalancePaise
         : -partyMap.openingBalancePaise;
 
-    // Total sales bills (kaccha_bill or tax_invoice, NOT delivery challans, NOT cancelled)
+    // Total outward bills & unconverted delivery challans (excludes converted challans & cancelled)
     final billTotalResult = await db.rawQuery('''
       SELECT SUM(grand_total_paise) as total
       FROM ${DatabaseTables.tableDocuments}
-      WHERE party_id = ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+      WHERE party_id = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
     ''', [partyId]);
     final billedSales = (billTotalResult.first['total'] as num?)?.toInt() ?? 0;
 
@@ -316,6 +316,14 @@ class PartyRepository {
       whereArgs: [partyId],
       orderBy: 'doc_date ASC',
     );
+    final convertedRows = await db.rawQuery('''
+      SELECT original_challan_id FROM ${DatabaseTables.tableDocuments}
+      WHERE party_id = ? AND original_challan_id IS NOT NULL AND is_cancelled = 0
+    ''', [partyId]);
+    final convertedChallanIds = convertedRows
+        .map((r) => (r['original_challan_id'] as num?)?.toInt())
+        .whereType<int>()
+        .toSet();
 
     for (final doc in docs) {
       final docType = doc['doc_type'] as String;
@@ -324,20 +332,28 @@ class PartyRepository {
       final date = doc['doc_date'] as String;
 
       if (docType == 'challan') {
+        final docId = (doc['id'] as num?)?.toInt();
+        final notes = doc['notes'] as String? ?? '';
+        final isConverted = notes.contains('[Converted to') ||
+            (docId != null && convertedChallanIds.contains(docId));
         final paidAmt = (doc['paid_amount_paise'] as num?)?.toInt() ?? 0;
         final remAmt = (doc['remaining_balance_paise'] as num?)?.toInt() ?? total;
         ledger.add({
+          'id': docId,
           'date': date,
-          'description': 'Delivery Challan: $docNum',
-          'type': 'challan',
-          'debit_paise': 0,
+          'description': isConverted
+              ? 'Delivery Challan (Converted): $docNum'
+              : 'Delivery Challan: $docNum',
+          'type': isConverted ? 'challan_converted' : 'debit',
+          'debit_paise': isConverted ? 0 : total,
           'credit_paise': 0,
           'challan_amount_paise': total,
           'paid_amount_paise': paidAmt,
-          'remaining_balance_paise': remAmt,
+          'remaining_balance_paise': isConverted ? 0 : remAmt,
           'payment_status': doc['payment_status'] as String? ?? 'unpaid',
           'ref_doc': docNum,
           'is_challan': true,
+          'is_converted': isConverted,
         });
       } else if (docType == 'purchase_bill') {
         // Purchase bill increases payable (Credit in party ledger)
@@ -404,7 +420,7 @@ class PartyRepository {
     // Calculate running balance
     int running = 0;
     for (final item in ledger) {
-      if (item['is_challan'] == true) {
+      if (item['is_converted'] == true) {
         item['running_balance_paise'] = running;
         continue;
       }
@@ -450,7 +466,7 @@ class PartyRepository {
     final overdueResult = await db.rawQuery('''
       SELECT COUNT(DISTINCT party_id) as overdue_count
       FROM ${DatabaseTables.tableDocuments}
-      WHERE doc_type IN ('kaccha_bill', 'tax_invoice')
+      WHERE ${DatabaseTables.activeOutwardDocsWhere()}
         AND payment_status IN ('unpaid', 'partial')
         AND is_cancelled = 0
         AND due_date IS NOT NULL

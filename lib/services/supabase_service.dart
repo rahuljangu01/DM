@@ -1254,6 +1254,18 @@ class SupabaseService {
       int restoredCatalog = 0;
       int restoredWorkers = 0;
       int restoredTxs = 0;
+      final lastSyncRaw = await getLastSyncTime();
+      final lastSyncDt = lastSyncRaw != null ? DateTime.tryParse(lastSyncRaw) : null;
+
+      // Never prune local rows created after the last completed cloud push (or if never pushed)
+      bool shouldPruneMissingCloudRow(Map<String, dynamic> row) {
+        if (lastSyncDt == null) return false;
+        final createdStr = row['created_at'] as String?;
+        if (createdStr == null || createdStr.isEmpty) return false;
+        final createdDt = DateTime.tryParse(createdStr);
+        if (createdDt == null) return false;
+        return !createdDt.isAfter(lastSyncDt);
+      }
 
       // Helper to pull a user-scoped collection
       Future<List<Map<String, dynamic>>?> fetchCloudTable(String table) async {
@@ -1288,12 +1300,12 @@ class SupabaseService {
             restoredParties++;
           }
         }
-        // Mirror direct deletes made inside Supabase Table Editor (only when cloud has active rows)
+        // Mirror direct deletes made inside Supabase Table Editor (only for previously-synced rows)
         if (cloudParties.isNotEmpty) {
-          final localRows = await db.query(DatabaseTables.tableParties, columns: ['id'], where: 'is_archived = 0');
+          final localRows = await db.query(DatabaseTables.tableParties, columns: ['id', 'created_at'], where: 'is_archived = 0');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
-            if (!activeIds.contains(lid)) {
+            if (!activeIds.contains(lid) && shouldPruneMissingCloudRow(lr)) {
               await db.update(DatabaseTables.tableParties, {'is_archived': 1}, where: 'id = ?', whereArgs: [lid]);
             }
           }
@@ -1336,10 +1348,10 @@ class SupabaseService {
           }
         }
         if (cloudDocs.isNotEmpty) {
-          final localRows = await db.query(DatabaseTables.tableDocuments, columns: ['id'], where: 'is_cancelled = 0');
+          final localRows = await db.query(DatabaseTables.tableDocuments, columns: ['id', 'created_at'], where: 'is_cancelled = 0');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
-            if (!activeIds.contains(lid)) {
+            if (!activeIds.contains(lid) && shouldPruneMissingCloudRow(lr)) {
               await db.update(DatabaseTables.tableDocuments, {'is_cancelled': 1}, where: 'id = ?', whereArgs: [lid]);
             }
           }
@@ -1365,10 +1377,10 @@ class SupabaseService {
           }
         }
         if (cloudCatalog.isNotEmpty) {
-          final localRows = await db.query(DatabaseTables.tableInventoryItems, columns: ['id'], where: 'is_active = 1');
+          final localRows = await db.query(DatabaseTables.tableInventoryItems, columns: ['id', 'created_at'], where: 'is_active = 1');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
-            if (!activeIds.contains(lid)) {
+            if (!activeIds.contains(lid) && shouldPruneMissingCloudRow(lr)) {
               await db.update(DatabaseTables.tableInventoryItems, {'is_active': 0}, where: 'id = ?', whereArgs: [lid]);
             }
           }
@@ -1393,10 +1405,10 @@ class SupabaseService {
           }
         }
         if (cloudWorkers.isNotEmpty) {
-          final localRows = await db.query(DatabaseTables.tableWorkers, columns: ['id'], where: 'is_active = 1');
+          final localRows = await db.query(DatabaseTables.tableWorkers, columns: ['id', 'created_at'], where: 'is_active = 1');
           for (final lr in localRows) {
             final lid = lr['id'] as int;
-            if (!activeIds.contains(lid)) {
+            if (!activeIds.contains(lid) && shouldPruneMissingCloudRow(lr)) {
               await db.update(DatabaseTables.tableWorkers, {'is_active': 0}, where: 'id = ?', whereArgs: [lid]);
             }
           }
@@ -1431,10 +1443,10 @@ class SupabaseService {
           }
         }
         if (cloudTxs.isNotEmpty) {
-          final localRows = await db.query(DatabaseTables.tableTransactions, columns: ['id']);
+          final localRows = await db.query(DatabaseTables.tableTransactions, columns: ['id', 'created_at']);
           for (final lr in localRows) {
             final lid = lr['id'] as int;
-            if (!activeIds.contains(lid)) {
+            if (!activeIds.contains(lid) && shouldPruneMissingCloudRow(lr)) {
               await db.delete(DatabaseTables.tableTransactions, where: 'id = ?', whereArgs: [lid]);
             }
           }

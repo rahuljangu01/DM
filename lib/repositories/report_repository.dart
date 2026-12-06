@@ -10,11 +10,11 @@ class ReportRepository {
   Future<Map<String, dynamic>> getDailySummary(String dateStr) async {
     final db = await _dbHelper.database;
 
-    // Sales billed today
+    // Sales billed today (Bills + unconverted Delivery Challans)
     final salesRes = await db.rawQuery('''
       SELECT COUNT(*) as doc_count, SUM(grand_total_paise) as total_sales
       FROM ${DatabaseTables.tableDocuments}
-      WHERE doc_date = ? AND doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0
+      WHERE doc_date = ? AND ${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0
     ''', [dateStr]);
 
     // Receipts collected today
@@ -117,19 +117,22 @@ class ReportRepository {
   Future<Map<String, dynamic>> getProfitAndLossSummary({String? startDate, String? endDate}) async {
     final db = await _dbHelper.database;
 
-    String docFilter = "doc_type IN ('kaccha_bill', 'tax_invoice') AND is_cancelled = 0";
+    String docFilter = "${DatabaseTables.activeOutwardDocsWhere()} AND is_cancelled = 0";
+    String costDocFilter = "${DatabaseTables.activeOutwardDocsWhere('d')} AND d.is_cancelled = 0";
     String txFilter = "1=1";
     final List<dynamic> docArgs = [];
     final List<dynamic> txArgs = [];
 
     if (startDate != null) {
       docFilter += " AND doc_date >= ?";
+      costDocFilter += " AND d.doc_date >= ?";
       txFilter += " AND transaction_date >= ?";
       docArgs.add(startDate);
       txArgs.add(startDate);
     }
     if (endDate != null) {
       docFilter += " AND doc_date <= ?";
+      costDocFilter += " AND d.doc_date <= ?";
       txFilter += " AND transaction_date <= ?";
       docArgs.add(endDate);
       txArgs.add(endDate);
@@ -155,7 +158,7 @@ class ReportRepository {
       FROM ${DatabaseTables.tableDocumentItems} di
       JOIN ${DatabaseTables.tableDocuments} d ON di.document_id = d.id
       LEFT JOIN ${DatabaseTables.tableInventoryItems} inv ON di.inventory_item_id = inv.id
-      WHERE d.$docFilter
+      WHERE $costDocFilter
     ''', docArgs);
     final costOfGoods = ((costRes.first['total_cost'] as num?)?.toDouble() ?? 0.0) / 100.0;
 

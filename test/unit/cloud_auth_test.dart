@@ -392,5 +392,114 @@ void main() {
       expect(att.length, 1);
       expect(att.first['status'], 'present');
     });
+
+    test('pullFromCloud preserves local rows created after last sync time', () async {
+      await DatabaseHelper.instance.resetEverythingForFreshStart();
+      final db = await DatabaseHelper.instance.database;
+
+      await db.insert(
+        'app_settings',
+        {
+          'setting_key': SupabaseService.keyLastSync,
+          'setting_value': '2026-12-05T10:00:00.000',
+          'updated_at': '2026-12-05T10:00:00.000',
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+      await db.insert('parties', {
+        'id': 1,
+        'name': 'Cloud Synced Party',
+        'type': 'customer',
+        'opening_balance_paise': 0,
+        'balance_type': 'receivable',
+        'current_balance_paise': 0,
+        'is_archived': 0,
+        'created_at': '2026-12-04T10:00:00.000',
+        'updated_at': '2026-12-04T10:00:00.000',
+      });
+      await db.insert('parties', {
+        'id': 99,
+        'name': 'Offline Local Party After Sync',
+        'type': 'customer',
+        'opening_balance_paise': 0,
+        'balance_type': 'receivable',
+        'current_balance_paise': 5000000,
+        'is_archived': 0,
+        'created_at': '2026-12-06T09:00:00.000',
+        'updated_at': '2026-12-06T09:00:00.000',
+      });
+      await db.insert('documents', {
+        'id': 99,
+        'doc_number': '191',
+        'doc_type': 'challan',
+        'trade_type': 'sale',
+        'party_id': 99,
+        'doc_date': '2026-12-06',
+        'grand_total_paise': 5000000,
+        'paid_amount_paise': 0,
+        'remaining_balance_paise': 5000000,
+        'payment_status': 'unpaid',
+        'is_cancelled': 0,
+        'created_at': '2026-12-06T09:05:00.000',
+      });
+
+      SupabaseService.testClient = MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path.endsWith('/parties')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'user_id': 'test_user',
+                'name': 'Cloud Synced Party',
+                'type': 'customer',
+                'opening_balance_paise': 0,
+                'balance_type': 'receivable',
+                'current_balance_paise': 0,
+                'is_archived': 0,
+                'created_at': '2026-12-04T10:00:00.000',
+                'updated_at': '2026-12-04T10:00:00.000',
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.method == 'GET' && path.endsWith('/documents')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 1,
+                'user_id': 'test_user',
+                'doc_number': '1',
+                'doc_type': 'challan',
+                'trade_type': 'sale',
+                'party_id': 1,
+                'doc_date': '2026-12-04',
+                'grand_total_paise': 100000,
+                'paid_amount_paise': 0,
+                'remaining_balance_paise': 100000,
+                'payment_status': 'unpaid',
+                'is_cancelled': 0,
+                'created_at': '2026-12-04T11:00:00.000',
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      });
+      addTearDown(() => SupabaseService.testClient = null);
+
+      final res = await SupabaseService().pullFromCloud();
+      expect(res.success, isTrue);
+
+      final localParty99 = await db.query('parties', where: 'id = 99 AND is_archived = 0');
+      expect(localParty99.length, 1);
+
+      final localDoc99 = await db.query('documents', where: 'id = 99 AND is_cancelled = 0');
+      expect(localDoc99.length, 1);
+      expect(localDoc99.first['doc_number'], '191');
+    });
   });
 }

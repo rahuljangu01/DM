@@ -48,7 +48,9 @@ class TransactionRepository {
           final currentPaid = (doc['paid_amount_paise'] as num).toInt();
           final newPaid = (currentPaid + tx.amountPaise).clamp(0, grandTotal);
           final newRemaining = (grandTotal - newPaid).clamp(0, grandTotal);
-          final status = newPaid >= grandTotal ? 'paid' : 'partial';
+          final status = (grandTotal > 0 && newPaid >= grandTotal)
+              ? 'paid'
+              : (newPaid > 0 ? 'partial' : 'unpaid');
 
           await txn.update(
             DatabaseTables.tableDocuments,
@@ -92,6 +94,13 @@ class TransactionRepository {
           id: targetDocId.toString(),
           data: docMap,
         ).catchError((_) => false);
+        if (docMap['doc_type'] == 'challan') {
+          SupabaseService().pushSingleRecord(
+            collection: 'challans',
+            id: targetDocId.toString(),
+            data: docMap,
+          ).catchError((_) => false);
+        }
       }
     }
 
@@ -306,11 +315,19 @@ class TransactionRepository {
       );
       final updatedDocRows = await db.query(DatabaseTables.tableDocuments, where: 'id = ?', whereArgs: [docId], limit: 1);
       if (updatedDocRows.isNotEmpty) {
+        final docMap = Map<String, dynamic>.from(updatedDocRows.first);
         SupabaseService().pushSingleRecord(
           collection: 'bills',
           id: docId.toString(),
-          data: Map<String, dynamic>.from(updatedDocRows.first),
+          data: docMap,
         ).catchError((_) => false);
+        if (docMap['doc_type'] == 'challan') {
+          SupabaseService().pushSingleRecord(
+            collection: 'challans',
+            id: docId.toString(),
+            data: docMap,
+          ).catchError((_) => false);
+        }
       }
     }
 

@@ -52,8 +52,7 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
   }
 
   bool _isChallanPaid(BusinessDocument doc) {
-    return doc.paymentStatus == 'paid' ||
-        (doc.grandTotalPaise > 0 && doc.remainingBalancePaise <= 0);
+    return doc.isSettledPaid;
   }
 
   List<BusinessDocument> get _filteredChallans {

@@ -67,6 +67,8 @@ class BusinessDocument {
   bool get isKacchaBill => docType == 'kaccha_bill';
   bool get isTaxInvoice => docType == 'tax_invoice';
   bool get isPurchase => tradeType == 'purchase' || docType == 'purchase_bill';
+  bool get isConvertedChallan => isChallan && ((notes?.contains('[Converted to') ?? false));
+  bool get isSettledPaid => grandTotalPaise > 0 && remainingBalancePaise <= 0;
   bool get hasImage =>
       (imageUrl != null && imageUrl!.trim().isNotEmpty) ||
       (imagePath != null && imagePath!.trim().isNotEmpty) ||

@@ -85,7 +85,9 @@ class DocumentRepository {
           .clamp(0, 999999999);
       final paid = advancePaymentPaise.clamp(0, grandTotal);
       final balance = grandTotal - paid;
-      final status = paid >= grandTotal ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
+      final status = (grandTotal > 0 && paid >= grandTotal)
+          ? 'paid'
+          : (paid > 0 ? 'partial' : 'unpaid');
 
       // 2. Insert document record
       final docMap = doc.toMap();
