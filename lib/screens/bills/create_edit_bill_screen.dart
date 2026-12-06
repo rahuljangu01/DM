@@ -9,6 +9,7 @@ import '../../models/document_item.dart';
 import '../../models/party.dart';
 import '../../repositories/document_repository.dart';
 import '../../repositories/party_repository.dart';
+import '../../widgets/searchable_party_selector.dart';
 
 class CreateEditBillScreen extends StatefulWidget {
   final int? initialPartyId;
@@ -296,25 +297,15 @@ class _CreateEditBillScreenState extends State<CreateEditBillScreen> {
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    DropdownButtonFormField<Party>(
-                      initialValue: _selectedParty,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: lang.tr(en: 'Select Customer *', hi: 'ग्राहक चुनें *'),
-                        prefixIcon: const Icon(Icons.person_outline, color: AppColors.primaryNavy),
-                      ),
-                      items: _parties.map((p) {
-                        return DropdownMenuItem<Party>(
-                          value: p,
-                          child: Text(
-                            '${p.name} (${CurrencyFormatter.format(p.currentBalanceRupees)})',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (val) => setState(() => _selectedParty = val),
-                      validator: (val) => val == null ? 'Please select party' : null,
+                    SearchablePartySelector(
+                      selectedParty: _selectedParty,
+                      parties: _parties,
+                      labelText: lang.tr(en: 'Select Customer *', hi: 'ग्राहक चुनें *'),
+                      searchHintText: lang.tr(en: 'Search customer name or phone...', hi: 'ग्राहक का नाम या मोबाइल खोजें...'),
+                      emptyText: lang.tr(en: 'No matching customer found', hi: 'कोई ग्राहक नहीं मिला'),
+                      showBalance: true,
+                      onSelected: (val) => setState(() => _selectedParty = val),
+                      validator: (val) => val == null ? lang.tr(en: 'Please select party', hi: 'ग्राहक चुनें') : null,
                     ),
                     const SizedBox(height: 12),
                     Row(

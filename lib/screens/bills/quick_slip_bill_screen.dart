@@ -920,14 +920,20 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
             },
           ),
 
-          // 1-Tap Quick Suggestion Chips for Frequent Parties
+          // 1-Tap Quick Suggestion Chips for Parties (filtered live by typed search)
           if (_parties.isNotEmpty) ...[
             const SizedBox(height: 8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  ..._parties.take(4).map((p) {
+                  ..._parties
+                      .where((p) =>
+                          query.isEmpty ||
+                          p.name.toLowerCase().contains(query) ||
+                          (p.phone ?? '').toLowerCase().contains(query))
+                      .take(6)
+                      .map((p) {
                     final isSel = _selectedParty?.id == p.id;
                     return Padding(
                       padding: const EdgeInsets.only(right: 6),
