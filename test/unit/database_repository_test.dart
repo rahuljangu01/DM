@@ -359,6 +359,48 @@ void main() {
     expect(CurrencyFormatter.formatSmartPaise(totalDr - totalCr), '₹ 2,000.50');
   });
 
+  test('Duplicate challan number is blocked while in DB and allowed again after delete', () async {
+    final partyId = await partyRepo.insertParty(Party(name: 'Test Lace Firm', type: 'customer'));
+
+    final firstId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'CH-191',
+        docType: 'challan',
+        partyId: partyId,
+        docDate: '2026-12-06',
+        items: [DocumentItem(itemName: 'Design 30', quantity: 5, unit: 'Pcs', ratePaise: 10000)],
+      ),
+    );
+    expect(firstId, isPositive);
+    expect(await docRepo.isDocNumberExists('ch-191 '), isTrue);
+
+    await expectLater(
+      docRepo.createDocument(
+        BusinessDocument(
+          docNumber: 'ch-191',
+          docType: 'challan',
+          partyId: partyId,
+          docDate: '2026-12-06',
+        ),
+      ),
+      throwsA(isA<DuplicateDocNumberException>()),
+    );
+
+    // Deleting Challan #CH-191 frees the number for reuse
+    await docRepo.deleteDocument(firstId);
+    expect(await docRepo.isDocNumberExists('CH-191'), isFalse);
+
+    final reusedId = await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'CH-191',
+        docType: 'challan',
+        partyId: partyId,
+        docDate: '2026-12-06',
+      ),
+    );
+    expect(reusedId, isPositive);
+  });
+
   test('Cash and Bank transfers preserve total liquid funds without creating fake income/expense', () async {
     // Initial capital of ₹ 1,00,000 into Bank
     await txRepo.insertTransaction(BusinessTransaction(

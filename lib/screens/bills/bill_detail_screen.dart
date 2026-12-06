@@ -874,6 +874,7 @@ class _BillDetailScreenState extends State<BillDetailScreen> {
                       initialTxType: _doc!.isPurchase ? 'supplier_payment' : 'customer_receipt',
                       initialRelatedDocId: _doc!.id,
                       initialAmountRupees: _doc!.remainingBalanceRupees,
+                      lockTxType: true,
                     ),
                   ),
                 );

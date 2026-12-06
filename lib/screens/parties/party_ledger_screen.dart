@@ -631,6 +631,7 @@ Thank You! • DM Lace Surat
                                   builder: (_) => PaymentEntryScreen(
                                     initialPartyId: _party!.id,
                                     initialTxType: txType,
+                                    lockTxType: true,
                                   ),
                                 ),
                               );
@@ -692,19 +693,48 @@ Thank You! • DM Lace Surat
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.currency_rupee_rounded, size: 15),
-                    label: const Text('पेमेंट / जमा', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    icon: const Icon(Icons.call_received_rounded, size: 14, color: Color(0xFF15803D)),
+                    label: Text(
+                      lang.tr(en: 'Receive', hi: 'आया'),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF15803D)),
+                    ),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      side: const BorderSide(color: Color(0xFF86EFAC)),
                     ),
                     onPressed: () async {
-                      final txType = isReceivable ? 'customer_receipt' : 'supplier_payment';
                       await Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => PaymentEntryScreen(
                             initialPartyId: _party!.id,
-                            initialTxType: txType,
+                            initialTxType: 'customer_receipt',
+                            lockTxType: true,
+                          ),
+                        ),
+                      );
+                      _loadLedger();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.call_made_rounded, size: 14, color: Color(0xFFB91C1C)),
+                    label: Text(
+                      lang.tr(en: 'Pay', hi: 'दिया'),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFB91C1C)),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      side: const BorderSide(color: Color(0xFFFCA5A5)),
+                    ),
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PaymentEntryScreen(
+                            initialPartyId: _party!.id,
+                            initialTxType: 'supplier_payment',
+                            lockTxType: true,
                           ),
                         ),
                       );
@@ -1014,6 +1044,7 @@ Thank You! • DM Lace Surat
           initialPartyId: _party!.id,
           initialTxType: 'customer_receipt',
           initialRelatedDocId: c.id,
+          lockTxType: true,
           initialAmountRupees: c.remainingBalancePaise > 0
               ? c.remainingBalanceRupees
               : (c.grandTotalPaise > 0 ? c.grandTotalRupees : null),

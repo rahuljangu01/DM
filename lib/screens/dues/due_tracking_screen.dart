@@ -657,6 +657,7 @@ class _DueTrackingScreenState extends State<DueTrackingScreen> {
                           initialTxType: 'customer_receipt',
                           initialRelatedDocId: doc.id,
                           initialAmountRupees: doc.remainingBalanceRupees,
+                          lockTxType: true,
                         ),
                       ),
                     );

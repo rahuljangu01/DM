@@ -10,6 +10,14 @@ import '../services/realtime_session_service.dart';
 import '../services/supabase_service.dart';
 import 'party_repository.dart';
 
+class DuplicateDocNumberException implements Exception {
+  final String docNumber;
+  DuplicateDocNumberException(this.docNumber);
+
+  @override
+  String toString() => 'Challan / Bill #$docNumber already exists in database.';
+}
+
 class DocumentRepository {
   final DatabaseHelper _dbHelper;
   final PartyRepository _partyRepo;
@@ -17,6 +25,28 @@ class DocumentRepository {
   DocumentRepository({DatabaseHelper? dbHelper, PartyRepository? partyRepo})
       : _dbHelper = dbHelper ?? DatabaseHelper.instance,
         _partyRepo = partyRepo ?? PartyRepository(dbHelper: dbHelper ?? DatabaseHelper.instance);
+
+  /// Returns true if a non-deleted document with [docNumber] (trimmed, case-insensitive) exists in DB.
+  Future<bool> isDocNumberExists(String docNumber) async {
+    final trimmed = docNumber.trim();
+    if (trimmed.isEmpty) return false;
+    final db = await _dbHelper.database;
+    final res = await db.rawQuery(
+      'SELECT 1 FROM ${DatabaseTables.tableDocuments} WHERE LOWER(TRIM(doc_number)) = LOWER(TRIM(?)) LIMIT 1',
+      [trimmed],
+    );
+    return res.isNotEmpty;
+  }
+
+  /// Returns lowercase trimmed set of all document numbers currently stored in DB.
+  Future<Set<String>> getAllExistingDocNumbers() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(DatabaseTables.tableDocuments, columns: ['doc_number']);
+    return rows
+        .map((r) => (r['doc_number'] as String? ?? '').trim().toLowerCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+  }
 
   /// Generates next unique document number based on type and current year
   Future<String> generateNextDocNumber(String docType) async {
@@ -100,19 +130,22 @@ class DocumentRepository {
       docMap['remaining_balance_paise'] = balance;
       docMap['payment_status'] = status;
 
-      // Guarantee doc_number uniqueness to prevent SQLite UNIQUE constraint failure
-      var finalDocNumber = doc.docNumber;
+      // Enforce strict uniqueness for manual Challan numbers while in database
+      final finalDocNumber = doc.docNumber.trim();
+      docMap['doc_number'] = finalDocNumber;
       final existingCheck = await txn.rawQuery(
-        'SELECT 1 FROM ${DatabaseTables.tableDocuments} WHERE doc_number = ? LIMIT 1',
+        'SELECT 1 FROM ${DatabaseTables.tableDocuments} WHERE LOWER(TRIM(doc_number)) = LOWER(TRIM(?)) LIMIT 1',
         [finalDocNumber],
       );
       if (existingCheck.isNotEmpty) {
+        if (doc.isChallan && !doc.isConvertedFromChallan) {
+          throw DuplicateDocNumberException(finalDocNumber);
+        }
         final countRes = await txn.rawQuery(
           'SELECT COUNT(*) as cnt FROM ${DatabaseTables.tableDocuments}',
         );
         final totalCount = (countRes.first['cnt'] as int? ?? 0) + 1;
-        finalDocNumber = '$finalDocNumber-$totalCount';
-        docMap['doc_number'] = finalDocNumber;
+        docMap['doc_number'] = '$finalDocNumber-$totalCount';
       }
 
       final insertedDocId = await txn.insert(

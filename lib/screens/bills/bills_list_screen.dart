@@ -785,6 +785,7 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
                                   initialRelatedDocId: doc.id,
                                   initialTxType: isPurchase ? 'supplier_payment' : 'customer_receipt',
                                   initialAmountRupees: doc.remainingBalanceRupees,
+                                  lockTxType: true,
                                 ),
                               ),
                             );

@@ -39,6 +39,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
   late PartyRepository _partyRepo;
 
   List<Party> _parties = [];
+  Set<String> _existingDocNumbers = {};
   Party? _selectedParty;
   final TextEditingController _challanNumberController = TextEditingController();
   DateTime _docDate = DateTime.now();
@@ -109,6 +110,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
   Future<void> _initData() async {
     setState(() => _isLoading = true);
     final parties = await _partyRepo.getAllParties();
+    final existingNums = await _docRepo.getAllExistingDocNumbers();
 
     Party? matched;
     if (widget.initialPartyId != null) {
@@ -121,6 +123,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
     if (mounted) {
       setState(() {
         _parties = parties;
+        _existingDocNumbers = existingNums;
         _selectedParty = matched;
         _isLoading = false;
       });
@@ -173,16 +176,16 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
       return;
     }
 
-    // Ensure manual challan number is not already used
-    final existingDocs = await _docRepo.getDocuments();
-    if (existingDocs.any((d) => d.docNumber.trim().toLowerCase() == manualChallanNum.toLowerCase())) {
+    // Ensure manual challan number is not already in the database
+    if (await _docRepo.isDocNumberExists(manualChallanNum)) {
+      _existingDocNumbers.add(manualChallanNum.toLowerCase());
       if (!mounted) return;
       final lang = Provider.of<LanguageProvider>(context, listen: false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(lang.tr(
-            en: 'Challan #$manualChallanNum already exists! Please enter a different number.',
-            hi: 'चालान नंबर #$manualChallanNum पहले से मौजूद है! कृपया अलग नंबर डालें।',
+            en: 'Challan #$manualChallanNum is already in database! Delete the old one first or enter a different number.',
+            hi: 'चालान नंबर #$manualChallanNum पहले से डेटाबेस में मौजूद है! जब तक पुराना डिलीट न हो, वही नंबर इस्तेमाल नहीं कर सकते।',
           )),
           backgroundColor: AppColors.payableRed,
         ),
@@ -308,15 +311,26 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
                   children: [
                     TextFormField(
                       controller: _challanNumberController,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.secondaryNavy),
                       decoration: InputDecoration(
                         labelText: lang.tr(en: 'Challan Number *', hi: 'चालान नंबर *'),
                         hintText: lang.tr(en: 'e.g. 101, 205, CH-101', hi: 'उदा. 101, 205, CH-101'),
                         prefixIcon: const Icon(Icons.tag_rounded, color: AppColors.primaryNavy),
                       ),
-                      validator: (val) => (val == null || val.trim().isEmpty)
-                          ? lang.tr(en: 'Please enter challan number', hi: 'कृपया चालान नंबर दर्ज करें')
-                          : null,
+                      validator: (val) {
+                        final trimmed = val?.trim() ?? '';
+                        if (trimmed.isEmpty) {
+                          return lang.tr(en: 'Please enter challan number', hi: 'कृपया चालान नंबर दर्ज करें');
+                        }
+                        if (_existingDocNumbers.contains(trimmed.toLowerCase())) {
+                          return lang.tr(
+                            en: 'Challan #$trimmed already exists in database!',
+                            hi: 'चालान #$trimmed पहले से मौजूद है! दूसरा नंबर डालें।',
+                          );
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 12),
                     SearchablePartySelector(

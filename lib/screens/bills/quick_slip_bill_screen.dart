@@ -7,8 +7,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
-import '../../core/database/database_helper.dart';
-import '../../core/database/database_tables.dart';
 import '../../core/localization/language_provider.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
@@ -42,6 +40,7 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
   late PartyRepository _partyRepo;
 
   List<Party> _parties = [];
+  Set<String> _existingDocNumbers = {};
   Party? _selectedParty;
   String _tradeType = 'sale'; // 'sale' = माल दिया (बिक्री), 'purchase' = माल आया (खरीद)
   DateTime _docDate = DateTime.now();
@@ -79,6 +78,7 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
   Future<void> _initData() async {
     setState(() => _isLoading = true);
     final parties = await _partyRepo.getAllParties();
+    final existingNums = await _docRepo.getAllExistingDocNumbers();
     Party? matchedParty;
     if (widget.initialPartyId != null) {
       matchedParty = parties.where((p) => p.id == widget.initialPartyId).firstOrNull;
@@ -92,6 +92,7 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
     if (mounted) {
       setState(() {
         _parties = parties;
+        _existingDocNumbers = existingNums;
         _selectedParty = matchedParty;
         _isLoading = false;
       });
@@ -314,20 +315,17 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
 
     final totalPaise = CurrencyFormatter.rupeesToPaise(totalRupees);
 
-    // Check duplicate before saving so manual challan number is never silently replaced
-    final db = await DatabaseHelper.instance.database;
-    final duplicateCheck = await db.rawQuery(
-      'SELECT 1 FROM ${DatabaseTables.tableDocuments} WHERE doc_number = ? LIMIT 1',
-      [finalDocNumber],
-    );
-    if (duplicateCheck.isNotEmpty) {
+    // Check duplicate before saving so manual challan number is never reused while in DB
+    if (await _docRepo.isDocNumberExists(finalDocNumber)) {
+      _existingDocNumbers.add(finalDocNumber.toLowerCase());
       if (mounted) {
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               lang.isHindi
-                  ? 'चालान नंबर #$finalDocNumber पहले से मौजूद है! कृपया अलग नंबर डालें।'
-                  : 'Challan #$finalDocNumber already exists! Please enter a different number.',
+                  ? 'चालान नंबर #$finalDocNumber पहले से डेटाबेस में मौजूद है! जब तक पुराना डिलीट न हो, वही नंबर इस्तेमाल नहीं कर सकते।'
+                  : 'Challan #$finalDocNumber already exists in database! Delete the old one first or enter a different number.',
             ),
             backgroundColor: Colors.red,
           ),
@@ -1030,12 +1028,19 @@ class _QuickSlipBillScreenState extends State<QuickSlipBillScreen> {
           const SizedBox(height: 7),
           TextField(
             controller: _slipNumberController,
+            onChanged: (_) => setState(() {}),
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
             decoration: InputDecoration(
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               prefixIcon: const Icon(Icons.tag_rounded, size: 20, color: Color(0xFF64748B)),
               hintText: lang.isHindi ? 'उदा. 191, 222, 1068' : 'e.g. 191, 222, 1068',
+              errorText: _slipNumberController.text.trim().isNotEmpty &&
+                      _existingDocNumbers.contains(_slipNumberController.text.trim().toLowerCase())
+                  ? (lang.isHindi
+                      ? 'चालान #${_slipNumberController.text.trim()} पहले से मौजूद है! दूसरा नंबर डालें।'
+                      : 'Challan #${_slipNumberController.text.trim()} already exists!')
+                  : null,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),

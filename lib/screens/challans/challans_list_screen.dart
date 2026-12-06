@@ -589,6 +589,7 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
                               initialRelatedDocId: doc.id,
                               initialTxType: doc.isPurchase ? 'supplier_payment' : 'customer_receipt',
                               initialAmountRupees: doc.remainingBalanceRupees,
+                              lockTxType: true,
                             ),
                           ),
                         );

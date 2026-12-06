@@ -15,7 +15,6 @@ import '../../services/realtime_session_service.dart';
 import '../../widgets/badge_chip.dart';
 import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/empty_state.dart';
-import '../../widgets/compact_fab.dart';
 import '../transactions/payment_entry_screen.dart';
 
 class CashbookScreen extends StatefulWidget {
@@ -53,9 +52,9 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
 
   final List<Map<String, String>> _txFilterOptions = [
     {'id': 'all', 'hi': 'सभी लेन-देन', 'en': 'All'},
-    {'id': 'expense', 'hi': '☕ दैनिक खर्चा (चाय, भाड़ा)', 'en': 'Expenses'},
-    {'id': 'supplier_payment', 'hi': '📤 पार्टी को दिया', 'en': 'Payments'},
-    {'id': 'customer_receipt', 'hi': '📥 पार्टी से मिला', 'en': 'Receipts'},
+    {'id': 'customer_receipt', 'hi': '📥 पैसे आए (Receive)', 'en': 'Receive'},
+    {'id': 'supplier_payment', 'hi': '📤 पेमेंट दिया (Pay)', 'en': 'Payment'},
+    {'id': 'expense', 'hi': '☕ दुकान खर्चा', 'en': 'Expenses'},
   ];
 
   @override
@@ -185,21 +184,91 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
           ),
         ),
       ),
-      floatingActionButton: CompactFab(
-        heroTag: 'fab_cashbook_new_entry',
-        icon: Icons.add_rounded,
-        label: lang.isHindi ? 'खर्चा या भुगतान लिखें' : 'Record Kharcha / Pay',
-        onTap: () async {
-          final res = await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const PaymentEntryScreen()),
-          );
-          if (res == true) {
-            _loadLedgerData();
-            _loadAnalyticsData();
-          }
-        },
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 4,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF15803D),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.call_received_rounded, size: 16),
+                  label: Text(
+                    lang.tr(en: 'Receive', hi: 'पैसे आए'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: () => _openDedicatedEntry('customer_receipt'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 4,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFB91C1C),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.call_made_rounded, size: 16),
+                  label: Text(
+                    lang.tr(en: 'Pay Party', hi: 'पेमेंट दिया'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: () => _openDedicatedEntry('supplier_payment'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFB45309),
+                    side: const BorderSide(color: Color(0xFFF59E0B)),
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: const Icon(Icons.coffee_rounded, size: 15),
+                  label: Text(
+                    lang.tr(en: 'Kharcha', hi: 'खर्चा'),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: () => _openDedicatedEntry('expense'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
+  }
+
+  Future<void> _openDedicatedEntry(String txType) async {
+    final res = await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PaymentEntryScreen(
+          initialTxType: txType,
+          lockTxType: true,
+        ),
+      ),
+    );
+    if (res == true) {
+      _loadLedgerData();
+      _loadAnalyticsData();
+    }
   }
 
   // Finance KPI Dashboard Header

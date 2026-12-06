@@ -19,6 +19,7 @@ class PaymentEntryScreen extends StatefulWidget {
   final String? initialTxType;
   final int? initialRelatedDocId;
   final double? initialAmountRupees;
+  final bool lockTxType;
   final TransactionRepository? txRepository;
   final PartyRepository? partyRepository;
 
@@ -28,6 +29,7 @@ class PaymentEntryScreen extends StatefulWidget {
     this.initialTxType,
     this.initialRelatedDocId,
     this.initialAmountRupees,
+    this.lockTxType = false,
     this.txRepository,
     this.partyRepository,
   });
@@ -423,24 +425,39 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
     }
   }
 
+  String _screenTitle(LanguageProvider lang) {
+    if (_txType == 'customer_receipt') {
+      return lang.tr(en: 'Receive Payment (Money In)', hi: 'पैसे आए (Receive Entry)');
+    }
+    if (_txType == 'supplier_payment') {
+      return lang.tr(en: 'Make Payment (Money Out)', hi: 'पेमेंट दिया (Payment Entry)');
+    }
+    return lang.tr(en: 'Shop Expense', hi: 'दुकान का खर्चा');
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = context.watch<LanguageProvider>();
 
     if (_isLoading) {
       return Scaffold(
-        appBar: AppBar(
-          title: Text(lang.tr(en: 'Payment & Expense', hi: 'खर्चा व भुगतान')),
-        ),
+        appBar: AppBar(title: Text(_screenTitle(lang))),
         body: const Center(child: CircularProgressIndicator(color: AppColors.primaryGold)),
       );
     }
+
+    final isReceive = _txType == 'customer_receipt';
+    final isExpense = _txType == 'expense';
+    final btnBg = isReceive
+        ? const Color(0xFF15803D)
+        : (isExpense ? const Color(0xFFB45309) : const Color(0xFF0F172A));
+    final btnFg = isReceive || isExpense ? Colors.white : const Color(0xFFD4AF37);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F9),
       appBar: AppBar(
         title: Text(
-          lang.tr(en: 'Payment & Expense Entry', hi: 'खर्चा व भुगतान एंट्री'),
+          _screenTitle(lang),
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
       ),
@@ -449,15 +466,16 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
           children: [
-            // 1. Transaction Type Toggle (3 Big Clear Buttons)
-            _buildTypeSelector(lang),
-
-            const SizedBox(height: 14),
+            // Show mode switcher only when not locked to a dedicated Receive / Payment / Expense flow
+            if (!widget.lockTxType) ...[
+              _buildTypeSelector(lang),
+              const SizedBox(height: 14),
+            ],
 
             // 2. Main Details Card
             _buildDetailsCard(lang),
 
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
 
             // 3. Save Button
             SizedBox(
@@ -465,35 +483,35 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
               height: 52,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0F172A),
-                  foregroundColor: const Color(0xFFD4AF37),
+                  backgroundColor: btnBg,
+                  foregroundColor: btnFg,
                   elevation: 2.5,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: _isSaving ? null : () => _saveTransaction(lang),
                 child: _isSaving
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 24,
                         height: 24,
-                        child: CircularProgressIndicator(color: Color(0xFFD4AF37), strokeWidth: 2.5),
+                        child: CircularProgressIndicator(color: btnFg, strokeWidth: 2.5),
                       )
                     : Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
-                            _txType == 'expense'
+                            isExpense
                                 ? Icons.coffee_rounded
-                                : (_txType == 'supplier_payment' ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded),
-                            color: const Color(0xFFD4AF37),
+                                : (isReceive ? Icons.call_received_rounded : Icons.call_made_rounded),
+                            color: btnFg,
                             size: 20,
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            _txType == 'expense'
-                                ? lang.tr(en: 'Record Shop Expense', hi: 'दुकान का खर्चा दर्ज करें')
-                                : (_txType == 'supplier_payment'
-                                    ? lang.tr(en: 'Save Party Payment', hi: 'पार्टी भुगतान सुरक्षित करें')
-                                    : lang.tr(en: 'Save Party Receipt', hi: 'पार्टी जमा सुरक्षित करें')),
+                            isExpense
+                                ? lang.tr(en: 'Save Expense', hi: 'खर्चा दर्ज करें')
+                                : (isReceive
+                                    ? lang.tr(en: 'Save Receive Entry', hi: 'पैसे आए सेव करें')
+                                    : lang.tr(en: 'Save Payment Entry', hi: 'पेमेंट सेव करें')),
                             style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
                           ),
                         ],
@@ -799,8 +817,8 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
             const SizedBox(height: 12),
             Text(
               lang.tr(
-                en: 'Challan / Bill Number (Type to auto-match)',
-                hi: 'चालान / बिल नंबर डालें (डालते ही चालान से जुड़ जाएगा)',
+                en: 'Challan / Bill No. (Optional)',
+                hi: 'चालान / बिल नंबर (वैकल्पिक)',
               ),
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF475569)),
             ),
@@ -812,69 +830,50 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
               decoration: InputDecoration(
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                hintText: lang.tr(en: 'e.g. 191 or CH-2026-001', hi: 'उदा. 191 या CH-2026-001'),
+                hintText: lang.tr(en: 'Type no. e.g. 191 or tap pick icon', hi: 'उदा. 191 लिखें या लिस्ट से चुनें'),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 prefixIcon: const Icon(Icons.tag_rounded, size: 19, color: Color(0xFF64748B)),
-                suffixIcon: _challanNumberController.text.isNotEmpty
-                    ? IconButton(
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_challanNumberController.text.isNotEmpty)
+                      IconButton(
                         icon: const Icon(Icons.close_rounded, size: 18),
                         onPressed: () {
                           _challanNumberController.clear();
                           setState(() => _selectedDocId = null);
                         },
-                      )
-                    : null,
+                      ),
+                    if (_partyDocs.isNotEmpty)
+                      PopupMenuButton<int>(
+                        tooltip: lang.tr(en: 'Pick Open Challan / Bill', hi: 'बाकी चालान / बिल चुनें'),
+                        icon: const Icon(Icons.arrow_drop_down_circle_outlined, color: AppColors.primaryNavy),
+                        onSelected: (docId) {
+                          final matched = _partyDocs.where((d) => d.id == docId).firstOrNull;
+                          if (matched == null) return;
+                          setState(() {
+                            _selectedDocId = docId;
+                            _challanNumberController.text = matched.docNumber;
+                            if (_amountController.text.trim().isEmpty && matched.remainingBalanceRupees > 0) {
+                              _amountController.text = matched.remainingBalanceRupees.toStringAsFixed(0);
+                            }
+                          });
+                        },
+                        itemBuilder: (_) => _partyDocs.map((d) {
+                          final kind = d.isChallan ? 'Challan' : 'Bill';
+                          return PopupMenuItem<int>(
+                            value: d.id!,
+                            child: Text(
+                              '$kind #${d.docNumber} • ${lang.tr(en: 'Due', hi: 'बाकी')} ${CurrencyFormatter.formatSmartPaise(d.remainingBalancePaise)}',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                  ],
+                ),
               ),
             ),
-            if (_partyDocs.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int?>(
-                initialValue: _selectedDocId,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  prefixIcon: const Icon(Icons.receipt_long_rounded, size: 19, color: Color(0xFF64748B)),
-                ),
-                items: [
-                  DropdownMenuItem<int?>(
-                    value: null,
-                    child: Text(
-                      lang.tr(en: 'General On-Account Payment', hi: 'सामान्य खाता पेमेंट (बिना चालान लिंक)'),
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                  ..._partyDocs.map((d) {
-                    final kind = d.isChallan ? 'Challan' : 'Bill';
-                    return DropdownMenuItem<int?>(
-                      value: d.id,
-                      child: Text(
-                        '$kind #${d.docNumber} • ${lang.tr(en: 'Due', hi: 'बाकी')} ${CurrencyFormatter.format(d.remainingBalanceRupees)}',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }),
-                ],
-                onChanged: (docId) {
-                  setState(() {
-                    _selectedDocId = docId;
-                    if (docId == null) {
-                      _challanNumberController.clear();
-                    } else {
-                      final matched = _partyDocs.where((d) => d.id == docId).firstOrNull;
-                      if (matched != null) {
-                        _challanNumberController.text = matched.docNumber;
-                        if (_amountController.text.trim().isEmpty && matched.remainingBalanceRupees > 0) {
-                          _amountController.text = matched.remainingBalanceRupees.toStringAsFixed(0);
-                        }
-                      }
-                    }
-                  });
-                },
-              ),
-            ],
             if (_selectedDoc != null) _buildSelectedDocImpactCard(_selectedDoc!, lang),
             const SizedBox(height: 16),
           ],
