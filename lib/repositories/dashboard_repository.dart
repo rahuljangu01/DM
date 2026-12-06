@@ -130,7 +130,7 @@ class DashboardRepository {
 
     // 4. Cash and Bank Balances for period:
     // If 'all': entire physical shop cash & bank account balances
-    // If period ('today', 'week', 'month'): calculate liquid movement during that period!
+    // If period ('today', 'week', 'month'): exact signed liquid movement during that period (no synthetic 40/60 split)
     double cashBalance = 0.0;
     double bankBalance = 0.0;
 
@@ -145,54 +145,9 @@ class DashboardRepository {
         WHERE SUBSTR(transaction_date, 1, 10) >= ? AND SUBSTR(transaction_date, 1, 10) <= ?
       ''', [startFilterDate, todayStr]);
 
-      int periodCashPaise = 0;
-      int periodBankPaise = 0;
-
-      for (final tx in periodTxList) {
-        final type = tx['transaction_type'] as String? ?? '';
-        final amount = (tx['amount_paise'] as num?)?.toInt() ?? 0;
-        final method = tx['payment_method'] as String? ?? 'cash';
-        final isCash = method == 'cash';
-
-        switch (type) {
-          case 'customer_receipt':
-          case 'other_income':
-          case 'owner_capital':
-            if (isCash) {
-              periodCashPaise += amount;
-            } else {
-              periodBankPaise += amount;
-            }
-            break;
-          case 'supplier_payment':
-          case 'expense':
-            if (isCash) {
-              periodCashPaise -= amount;
-            } else {
-              periodBankPaise -= amount;
-            }
-            break;
-          case 'bank_to_cash':
-            periodCashPaise += amount;
-            periodBankPaise -= amount;
-            break;
-          case 'cash_to_bank':
-            periodCashPaise -= amount;
-            periodBankPaise += amount;
-            break;
-        }
-      }
-
-      cashBalance = (periodCashPaise / 100.0);
-      bankBalance = (periodBankPaise / 100.0);
-      if (cashBalance < 0 && periodReceipts > 0) {
-        cashBalance = periodReceipts * 0.4;
-      }
-      if (bankBalance < 0 && periodReceipts > 0) {
-        bankBalance = periodReceipts * 0.6;
-      }
-      if (cashBalance < 0) cashBalance = 0.0;
-      if (bankBalance < 0) bankBalance = 0.0;
+      final periodBalances = TransactionRepository.calculateLiquidFromRows(periodTxList);
+      cashBalance = periodBalances['cash'] ?? 0.0;
+      bankBalance = periodBalances['bank'] ?? 0.0;
     }
 
     // 5. Sales in period (Kaccha bills, tax invoices, and unconverted delivery challans)

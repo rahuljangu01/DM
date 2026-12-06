@@ -181,17 +181,14 @@ class TransactionRepository {
     return results.map((m) => BusinessTransaction.fromMap(m)).toList();
   }
 
-  /// Calculates net liquid cash and bank balances
-  Future<Map<String, double>> getLiquidBalances() async {
-    final db = await _dbHelper.database;
-    final txs = await db.query(DatabaseTables.tableTransactions);
-
+  /// Calculates net liquid cash and bank balances from a list of transaction rows.
+  static Map<String, double> calculateLiquidFromRows(List<Map<String, Object?>> txs) {
     int cashPaise = 0;
     int bankPaise = 0;
 
     for (final tx in txs) {
-      final type = tx['transaction_type'] as String;
-      final amount = (tx['amount_paise'] as num).toInt();
+      final type = tx['transaction_type'] as String? ?? '';
+      final amount = (tx['amount_paise'] as num?)?.toInt() ?? 0;
       final method = tx['payment_method'] as String? ?? 'cash';
       final isCashMethod = method == 'cash';
 
@@ -233,6 +230,16 @@ class TransactionRepository {
       'bank': bankPaise / 100.0,
       'total': (cashPaise + bankPaise) / 100.0,
     };
+  }
+
+  /// Calculates net liquid cash and bank balances
+  Future<Map<String, double>> getLiquidBalances() async {
+    final db = await _dbHelper.database;
+    final txs = await db.query(
+      DatabaseTables.tableTransactions,
+      columns: ['transaction_type', 'amount_paise', 'payment_method'],
+    );
+    return calculateLiquidFromRows(txs);
   }
 
   /// Delete transaction and adjust party balance

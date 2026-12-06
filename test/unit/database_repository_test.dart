@@ -481,6 +481,35 @@ void main() {
     expect(balances['total'], 100000.0); // Total remains strictly unchanged!
   });
 
+  test('Today dashboard cash balance shows exact net cash (-900) instead of synthetic 40% fallback', () async {
+    final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+    final partyId = await partyRepo.insertParty(Party(name: 'Cash Check Party', type: 'both'));
+
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: todayStr,
+      partyId: partyId,
+      transactionType: 'customer_receipt',
+      amountPaise: 10000, // ₹ 100 received in cash
+      paymentMethod: 'cash',
+    ));
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: todayStr,
+      partyId: partyId,
+      transactionType: 'supplier_payment',
+      amountPaise: 100000, // ₹ 1,000 paid in cash
+      paymentMethod: 'cash',
+    ));
+
+    final todayDash = await dashboardRepo.getDashboardSummary(period: 'today');
+    final allDash = await dashboardRepo.getDashboardSummary(period: 'all');
+
+    expect(todayDash.todayReceipts, 100.0);
+    expect(todayDash.cashBalance, -900.0); // Exact 100 - 1000, never 40.0!
+    expect(todayDash.bankBalance, 0.0);
+    expect(allDash.cashBalance, -900.0);
+    expect(allDash.bankBalance, 0.0);
+  });
+
   test('SampleDataSeeder populates rich realistic Surat lace dataset across periods and clears cleanly', () async {
     // 1. Seed sample data
     await SampleDataSeeder.seedSampleData();
