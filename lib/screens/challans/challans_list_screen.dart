@@ -405,78 +405,80 @@ class _ChallansListScreenState extends State<ChallansListScreen> {
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      if (_selectionMode) ...[
-                        Checkbox(
-                          value: isSelected,
-                          visualDensity: VisualDensity.compact,
-                          activeColor: AppColors.primaryNavy,
-                          onChanged: doc.id == null
-                              ? null
-                              : (checked) {
-                                  setState(() {
-                                    if (checked == true) {
-                                      _selectedIds.add(doc.id!);
-                                    } else {
-                                      _selectedIds.remove(doc.id!);
-                                    }
-                                  });
-                                },
-                        ),
-                        const SizedBox(width: 2),
-                      ],
-                      Text(
-                        doc.docNumber,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.secondaryNavy,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: doc.isPurchase ? const Color(0xFFCCFBF1) : const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          doc.isPurchase
-                              ? lang.tr(en: 'KACHA MAAL', hi: 'कच्चा माल')
-                              : lang.tr(en: 'LACE / WHOLESELLER', hi: 'लेस / होलसेल'),
-                          style: TextStyle(
-                            fontSize: 9.5,
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (_selectionMode)
+                          Checkbox(
+                            value: isSelected,
+                            visualDensity: VisualDensity.compact,
+                            activeColor: AppColors.primaryNavy,
+                            onChanged: doc.id == null
+                                ? null
+                                : (checked) {
+                                    setState(() {
+                                      if (checked == true) {
+                                        _selectedIds.add(doc.id!);
+                                      } else {
+                                        _selectedIds.remove(doc.id!);
+                                      }
+                                    });
+                                  },
+                          ),
+                        Text(
+                          doc.docNumber,
+                          style: const TextStyle(
+                            fontSize: 14,
                             fontWeight: FontWeight.w800,
-                            color: doc.isPurchase ? const Color(0xFF0F766E) : const Color(0xFF92400E),
+                            color: AppColors.secondaryNavy,
                           ),
                         ),
-                      ),
-                      if (hasSlipPhoto) ...[
-                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFFCD34D)),
+                            color: doc.isPurchase ? const Color(0xFFCCFBF1) : const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(5),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.photo_camera_rounded, size: 11, color: Color(0xFFB45309)),
-                              const SizedBox(width: 3),
-                              Text(
-                                lang.tr(en: 'With Photo', hi: 'फोटो सहित'),
-                                style: const TextStyle(color: Color(0xFF92400E), fontSize: 10, fontWeight: FontWeight.w800),
-                              ),
-                            ],
+                          child: Text(
+                            doc.isPurchase
+                                ? lang.tr(en: 'KACHA MAAL', hi: 'कच्चा माल')
+                                : lang.tr(en: 'LACE / WHOLESELLER', hi: 'लेस / होलसेल'),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: doc.isPurchase ? const Color(0xFF0F766E) : const Color(0xFF92400E),
+                            ),
                           ),
                         ),
+                        if (hasSlipPhoto)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFFFCD34D)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.photo_camera_rounded, size: 11, color: Color(0xFFB45309)),
+                                const SizedBox(width: 3),
+                                Text(
+                                  lang.tr(en: 'With Photo', hi: 'फोटो सहित'),
+                                  style: const TextStyle(color: Color(0xFF92400E), fontSize: 10, fontWeight: FontWeight.w800),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
-                    ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   BadgeChip(
                     label: isPaid
                         ? (lang.isHindi ? 'पेमेंट हो गया' : 'PAID')

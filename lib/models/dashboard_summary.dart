@@ -2,6 +2,9 @@ class DashboardSummary {
   final String period; // 'today', 'week', 'month', 'all'
   final double todayReceipts;
   final double todayPayments;
+  final double todayInflow;
+  final double todayOutflow;
+  final double todayExpenses;
   final double totalReceivables;
   final double totalPayables;
   final double cashBalance;
@@ -23,6 +26,9 @@ class DashboardSummary {
     this.period = 'today',
     this.todayReceipts = 0.0,
     this.todayPayments = 0.0,
+    this.todayInflow = 0.0,
+    this.todayOutflow = 0.0,
+    this.todayExpenses = 0.0,
     this.totalReceivables = 0.0,
     this.totalPayables = 0.0,
     this.cashBalance = 0.0,
@@ -52,6 +58,9 @@ class DashboardSummary {
     String? period,
     double? todayReceipts,
     double? todayPayments,
+    double? todayInflow,
+    double? todayOutflow,
+    double? todayExpenses,
     double? totalReceivables,
     double? totalPayables,
     double? cashBalance,
@@ -73,6 +82,9 @@ class DashboardSummary {
       period: period ?? this.period,
       todayReceipts: todayReceipts ?? this.todayReceipts,
       todayPayments: todayPayments ?? this.todayPayments,
+      todayInflow: todayInflow ?? this.todayInflow,
+      todayOutflow: todayOutflow ?? this.todayOutflow,
+      todayExpenses: todayExpenses ?? this.todayExpenses,
       totalReceivables: totalReceivables ?? this.totalReceivables,
       totalPayables: totalPayables ?? this.totalPayables,
       cashBalance: cashBalance ?? this.cashBalance,

@@ -385,9 +385,12 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  lang.tr(en: 'Dispatched Lace Items', hi: 'माल का विवरण'),
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                Flexible(
+                  child: Text(
+                    lang.tr(en: 'Dispatched Lace Items', hi: 'माल का विवरण'),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 TextButton.icon(
                   icon: const Icon(Icons.add, size: 16),
@@ -414,7 +417,14 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Total Estimated Value:', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    const Flexible(
+                      child: Text(
+                        'Total Estimated Value:',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       CurrencyFormatter.formatPaise(_grandTotalPaise),
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.secondaryNavy),
@@ -615,6 +625,7 @@ class _CreateEditChallanScreenState extends State<CreateEditChallanScreen> {
                   child: DropdownButtonFormField<String>(
                     initialValue: 'piece',
                     isDense: true,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Unit',
                       contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),

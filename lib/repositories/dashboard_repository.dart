@@ -135,11 +135,17 @@ class DashboardRepository {
     // If period ('today', 'week', 'month'): exact signed liquid movement during that period (no synthetic 40/60 split)
     double cashBalance = 0.0;
     double bankBalance = 0.0;
+    double periodInflow = 0.0;
+    double periodOutflow = 0.0;
+    double periodExpenses = 0.0;
 
     if (startFilterDate == null) {
       final liquidBalances = await _txRepo.getLiquidBalances();
       cashBalance = liquidBalances['cash'] ?? 0.0;
       bankBalance = liquidBalances['bank'] ?? 0.0;
+      periodInflow = liquidBalances['inflow'] ?? 0.0;
+      periodOutflow = liquidBalances['outflow'] ?? 0.0;
+      periodExpenses = liquidBalances['expenses'] ?? 0.0;
     } else {
       final periodTxList = await db.rawQuery('''
         SELECT transaction_type, amount_paise, payment_method
@@ -150,6 +156,9 @@ class DashboardRepository {
       final periodBalances = TransactionRepository.calculateLiquidFromRows(periodTxList);
       cashBalance = periodBalances['cash'] ?? 0.0;
       bankBalance = periodBalances['bank'] ?? 0.0;
+      periodInflow = periodBalances['inflow'] ?? 0.0;
+      periodOutflow = periodBalances['outflow'] ?? 0.0;
+      periodExpenses = periodBalances['expenses'] ?? 0.0;
     }
 
     // 5. Sales in period (Kaccha bills, tax invoices, and unconverted delivery challans)
@@ -294,29 +303,58 @@ class DashboardRepository {
     // 10. Recent Transactions Feed
     final List<RecentActivityItem> recentActivities = [];
     try {
-      final recentTxRes = await db.rawQuery('''
-        SELECT t.amount_paise, t.transaction_type, t.transaction_date, t.payment_method, p.name as party_name
-        FROM ${DatabaseTables.tableTransactions} t
-        LEFT JOIN ${DatabaseTables.tableParties} p ON t.party_id = p.id
-        ORDER BY t.id DESC
-        LIMIT 5
-      ''');
+      final recentTxRes = startFilterDate != null
+          ? await db.rawQuery('''
+              SELECT t.amount_paise, t.transaction_type, t.transaction_date, t.payment_method, t.notes, p.name as party_name
+              FROM ${DatabaseTables.tableTransactions} t
+              LEFT JOIN ${DatabaseTables.tableParties} p ON t.party_id = p.id
+              WHERE SUBSTR(t.transaction_date, 1, 10) >= ? AND SUBSTR(t.transaction_date, 1, 10) <= ?
+              ORDER BY t.transaction_date DESC, t.id DESC
+              LIMIT 10
+            ''', [startFilterDate, todayStr])
+          : await db.rawQuery('''
+              SELECT t.amount_paise, t.transaction_type, t.transaction_date, t.payment_method, t.notes, p.name as party_name
+              FROM ${DatabaseTables.tableTransactions} t
+              LEFT JOIN ${DatabaseTables.tableParties} p ON t.party_id = p.id
+              ORDER BY t.transaction_date DESC, t.id DESC
+              LIMIT 10
+            ''');
 
       for (final r in recentTxRes) {
         final type = r['transaction_type'] as String? ?? '';
-        final partyName = (r['party_name'] as String?) ?? 'व्यापारिक लेन-देन';
+        final partyName = (r['party_name'] as String?)?.trim();
+        final notes = (r['notes'] as String?)?.trim();
         final amt = ((r['amount_paise'] as num?)?.toDouble() ?? 0.0) / 100.0;
         final date = r['transaction_date'] as String? ?? '';
         final method = (r['payment_method'] as String? ?? 'CASH').toUpperCase();
 
-        bool isCredit = type == 'customer_receipt' || type == 'owner_capital';
-        String title = partyName;
-        String subtitle = 'भुगतान';
-        if (type == 'customer_receipt') subtitle = 'ग्राहकों से जमा ($method)';
-        if (type == 'supplier_payment') subtitle = 'सप्लायर को दिया ($method)';
-        if (type == 'expense') subtitle = 'दुकान खर्च ($method)';
-        if (type == 'bank_to_cash') subtitle = 'बैंक से गल्ले में ट्रांसफर';
-        if (type == 'cash_to_bank') subtitle = 'गल्ले से बैंक में जमा';
+        final bool isCredit = type == 'customer_receipt' ||
+            type == 'other_income' ||
+            type == 'owner_capital' ||
+            type == 'bank_to_cash';
+        String title = (partyName != null && partyName.isNotEmpty)
+            ? partyName
+            : (notes != null && notes.isNotEmpty ? notes : 'Shop Transaction');
+        String subtitle = '$method • $date';
+        if (type == 'customer_receipt') subtitle = 'Received ($method) • $date';
+        if (type == 'supplier_payment') subtitle = 'Paid to Party ($method) • $date';
+        if (type == 'expense') {
+          if (partyName == null || partyName.isEmpty) {
+            title = (notes != null && notes.isNotEmpty) ? notes : 'Shop Expense (Kharcha)';
+          }
+          subtitle = 'Expense ($method) • $date';
+        }
+        if (type == 'other_income') subtitle = 'Other Income ($method) • $date';
+        if (type == 'owner_capital') subtitle = 'Opening / Capital ($method) • $date';
+        if (type == 'owner_withdrawal') subtitle = 'Owner Withdrawal ($method) • $date';
+        if (type == 'bank_to_cash') {
+          title = 'Bank ➔ Shop Cash';
+          subtitle = 'Cash Transfer • $date';
+        }
+        if (type == 'cash_to_bank') {
+          title = 'Shop Cash ➔ Bank';
+          subtitle = 'Bank Deposit • $date';
+        }
 
         recentActivities.add(RecentActivityItem(
           title: title,
@@ -386,6 +424,9 @@ class DashboardRepository {
       period: period,
       todayReceipts: periodReceipts,
       todayPayments: periodPayments,
+      todayInflow: periodInflow,
+      todayOutflow: periodOutflow,
+      todayExpenses: periodExpenses,
       totalReceivables: totalReceivables,
       totalPayables: totalPayables,
       cashBalance: cashBalance,

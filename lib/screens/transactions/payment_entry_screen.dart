@@ -773,12 +773,16 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  _txType == 'supplier_payment'
-                      ? lang.tr(en: 'Paid to Supplier / Party *', hi: 'व्यापारी / पार्टी को दिया *')
-                      : lang.tr(en: 'Received from Customer / Party *', hi: 'व्यापारी / पार्टी से मिला *'),
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF1E293B)),
+                Flexible(
+                  child: Text(
+                    _txType == 'supplier_payment'
+                        ? lang.tr(en: 'Paid to Supplier / Party *', hi: 'व्यापारी / पार्टी को दिया *')
+                        : lang.tr(en: 'Received from Customer / Party *', hi: 'व्यापारी / पार्टी से मिला *'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF1E293B)),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
+                const SizedBox(width: 8),
                 InkWell(
                   onTap: () => _openQuickAddPartyDialog(lang),
                   child: Row(

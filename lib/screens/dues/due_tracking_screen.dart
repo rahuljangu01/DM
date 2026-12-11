@@ -253,8 +253,11 @@ class _DueTrackingScreenState extends State<DueTrackingScreen> {
               ),
             ),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,24 +517,15 @@ class _DueTrackingScreenState extends State<DueTrackingScreen> {
                       ),
                     ],
                     const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Text(
-                          'Bill #${doc.docNumber}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF2563EB),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Text('•', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 10)),
-                        const SizedBox(width: 6),
-                        Text(
-                          DateFormatter.format(DateFormatter.parse(doc.docDate)),
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                        ),
-                      ],
+                    Text(
+                      'Bill #${doc.docNumber} • ${DateFormatter.format(DateFormatter.parse(doc.docDate))}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2563EB),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),

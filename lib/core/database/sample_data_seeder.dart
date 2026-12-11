@@ -1327,4 +1327,605 @@ class SampleDataSeeder {
       notes: 'Bank UPI advance transfer',
     ));
   }
+
+  /// Appends 5 distinct, varied sample entries per module (Parties, Catalog/Inventory,
+  /// 2-Type Challans, Bills/Invoices, Cashbook/Expenses, Karigars, Attendance, Katai, Worker Payments)
+  /// cleanly across every screen without wiping existing user records unless [wipeFirst] is true.
+  static Future<void> seedFivePerModuleSampleData({bool wipeFirst = false}) async {
+    final dbHelper = DatabaseHelper.instance;
+    if (wipeFirst) {
+      await dbHelper.wipeDatabase();
+    }
+
+    final partyRepo = PartyRepository(dbHelper: dbHelper);
+    final docRepo = DocumentRepository(dbHelper: dbHelper, partyRepo: partyRepo);
+    final txRepo = TransactionRepository(dbHelper: dbHelper, partyRepo: partyRepo);
+    final invRepo = InventoryRepository(dbHelper: dbHelper);
+    final workerRepo = WorkerRepository(dbHelper: dbHelper);
+
+    final existingDocNums = await docRepo.getAllExistingDocNumbers();
+    if (!wipeFirst && existingDocNums.contains('dc-501')) {
+      return; // Already seeded cleanly
+    }
+
+    final now = DateTime.now();
+    String fmt(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
+    final todayStr = fmt(now);
+    final yesterdayStr = fmt(now.subtract(const Duration(days: 1)));
+    final twoDaysAgoStr = fmt(now.subtract(const Duration(days: 2)));
+    final threeDaysAgoStr = fmt(now.subtract(const Duration(days: 3)));
+    final fourDaysAgoStr = fmt(now.subtract(const Duration(days: 4)));
+    final sixDaysAgoStr = fmt(now.subtract(const Duration(days: 6)));
+    final dueInTenDays = fmt(now.add(const Duration(days: 10)));
+    final overdueDueDate = twoDaysAgoStr;
+
+    // -------------------------------------------------------------------------
+    // 1. CATALOG & INVENTORY: 5 Distinct Lace Designs & Categories
+    // -------------------------------------------------------------------------
+    final inv1 = await invRepo.insertItem(InventoryItem(
+      designCode: 'SM-ZARI-501',
+      itemName: 'Royal Gold Zari Border (2-Inch)',
+      unit: 'meter',
+      category: 'Zari Border',
+      width: '2.0 Inch',
+      colors: 'Antique Gold, Champagne',
+      openingQuantity: 500,
+      currentStock: 500,
+      purchaseRatePaise: CurrencyFormatter.rupeesToPaise(45),
+      sellingRatePaise: CurrencyFormatter.rupeesToPaise(75),
+      lowStockWarningQty: 50,
+    ));
+    final inv2 = await invRepo.insertItem(InventoryItem(
+      designCode: 'SM-GOTA-502',
+      itemName: 'Bridal Gota Patti Lace',
+      unit: 'meter',
+      category: 'Gota Patti',
+      width: '1.5 Inch',
+      colors: 'Copper Gold, Silver',
+      openingQuantity: 320,
+      currentStock: 320,
+      purchaseRatePaise: CurrencyFormatter.rupeesToPaise(32),
+      sellingRatePaise: CurrencyFormatter.rupeesToPaise(58),
+      lowStockWarningQty: 50,
+    ));
+    final inv3 = await invRepo.insertItem(InventoryItem(
+      designCode: 'SM-SEQ-503',
+      itemName: 'Diamond Sequence Work Trim',
+      unit: 'meter',
+      category: 'Sequence Work',
+      width: '1.2 Inch',
+      colors: 'Rani Pink, Maroon, Gold',
+      openingQuantity: 210,
+      currentStock: 210,
+      purchaseRatePaise: CurrencyFormatter.rupeesToPaise(65),
+      sellingRatePaise: CurrencyFormatter.rupeesToPaise(110),
+      lowStockWarningQty: 50,
+    ));
+    await invRepo.insertItem(InventoryItem(
+      designCode: 'SM-CROC-504',
+      itemName: 'White Cotton Crochet Piping',
+      unit: 'piece',
+      category: 'Cotton Crochet',
+      width: '0.75 Inch',
+      colors: 'Pure White, Cream',
+      openingQuantity: 18,
+      currentStock: 18, // Triggers low-stock badge cleanly
+      purchaseRatePaise: CurrencyFormatter.rupeesToPaise(22),
+      sellingRatePaise: CurrencyFormatter.rupeesToPaise(40),
+      lowStockWarningQty: 50,
+    ));
+    final inv5 = await invRepo.insertItem(InventoryItem(
+      designCode: 'SM-LATK-505',
+      itemName: 'Bridal Pearl Latkan Dori',
+      unit: 'piece',
+      category: 'Latkan & Dori',
+      width: '1.0 Inch',
+      colors: 'Pearl Ivory, Gold',
+      openingQuantity: 145,
+      currentStock: 145,
+      purchaseRatePaise: CurrencyFormatter.rupeesToPaise(90),
+      sellingRatePaise: CurrencyFormatter.rupeesToPaise(150),
+      lowStockWarningQty: 30,
+    ));
+
+    // -------------------------------------------------------------------------
+    // 2. PARTIES: 5 Distinct Party Profiles (Wholesaler, Retailer, Customer, Supplier, Manufacturer)
+    // -------------------------------------------------------------------------
+    final p1 = await partyRepo.insertParty(Party(
+      name: 'Shree Balaji Wholesale',
+      type: 'wholesaler',
+      phone: '9825101001',
+      address: 'Shop 104, Millennium Market, Surat',
+      openingBalancePaise: CurrencyFormatter.rupeesToPaise(2500),
+      balanceType: 'receivable',
+      currentBalancePaise: CurrencyFormatter.rupeesToPaise(2500),
+    ));
+    final p2 = await partyRepo.insertParty(Party(
+      name: 'Ambaji Boutique Surat',
+      type: 'retailer',
+      phone: '9825101002',
+      address: '212 New Textile Market, Ring Road, Surat',
+    ));
+    final p3 = await partyRepo.insertParty(Party(
+      name: 'Laxmi Saree Center',
+      type: 'customer',
+      phone: '9825101003',
+      address: 'Ghod Dod Road, Surat',
+      openingBalancePaise: CurrencyFormatter.rupeesToPaise(1000),
+      balanceType: 'receivable',
+      currentBalancePaise: CurrencyFormatter.rupeesToPaise(1000),
+    ));
+    final p4 = await partyRepo.insertParty(Party(
+      name: 'Jay Ambe Yarn Mill',
+      type: 'supplier',
+      phone: '9879202004',
+      address: 'Pandesara GIDC Yarn Market, Surat',
+      openingBalancePaise: CurrencyFormatter.rupeesToPaise(3000),
+      balanceType: 'payable',
+      currentBalancePaise: -CurrencyFormatter.rupeesToPaise(3000),
+    ));
+    final p5 = await partyRepo.insertParty(Party(
+      name: 'Mahavir Raw Silk House',
+      type: 'manufacturer',
+      phone: '9879202005',
+      address: 'Udhna Magdalla Road, Surat',
+    ));
+
+    // -------------------------------------------------------------------------
+    // 3. CHALLANS: 5 Distinct Challans (3 Lace/Wholesale + 2 Kacha Maal)
+    // -------------------------------------------------------------------------
+    // DC-501: Wholeseller Lace (Unpaid, Today, ₹ 3,000)
+    await docRepo.createDocument(BusinessDocument(
+      docNumber: 'DC-501',
+      docType: 'challan',
+      tradeType: 'sale',
+      partyId: p1,
+      docDate: todayStr,
+      dueDate: dueInTenDays,
+      subtotalPaise: CurrencyFormatter.rupeesToPaise(3000),
+      grandTotalPaise: CurrencyFormatter.rupeesToPaise(3000),
+      notes: 'Tempo dispatch - Millennium Market',
+      items: [
+        DocumentItem(
+          inventoryItemId: inv1,
+          itemName: 'Royal Gold Zari Border (2-Inch)',
+          quantity: 40,
+          unit: 'meter',
+          ratePaise: CurrencyFormatter.rupeesToPaise(75),
+          lineTotalPaise: CurrencyFormatter.rupeesToPaise(3000),
+        ),
+      ],
+    ));
+
+    // DC-502: Wholeseller Lace (Partial UPI paid ₹ 740 out of ₹ 1,740, 2 days ago)
+    await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'DC-502',
+        docType: 'challan',
+        tradeType: 'sale',
+        partyId: p2,
+        docDate: twoDaysAgoStr,
+        dueDate: dueInTenDays,
+        subtotalPaise: CurrencyFormatter.rupeesToPaise(1740),
+        grandTotalPaise: CurrencyFormatter.rupeesToPaise(1740),
+        notes: 'Sample bridal border approval lot',
+        items: [
+          DocumentItem(
+            inventoryItemId: inv2,
+            itemName: 'Bridal Gota Patti Lace',
+            quantity: 30,
+            unit: 'meter',
+            ratePaise: CurrencyFormatter.rupeesToPaise(58),
+            lineTotalPaise: CurrencyFormatter.rupeesToPaise(1740),
+          ),
+        ],
+      ),
+      advancePaymentPaise: CurrencyFormatter.rupeesToPaise(740),
+      paymentMethod: 'upi',
+    );
+
+    // DC-503: Wholeseller Lace (Full Paid Cash ₹ 1,100, 4 days ago)
+    await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'DC-503',
+        docType: 'challan',
+        tradeType: 'sale',
+        partyId: p3,
+        docDate: fourDaysAgoStr,
+        subtotalPaise: CurrencyFormatter.rupeesToPaise(1100),
+        grandTotalPaise: CurrencyFormatter.rupeesToPaise(1100),
+        notes: 'Cash counter pickup',
+        items: [
+          DocumentItem(
+            inventoryItemId: inv3,
+            itemName: 'Diamond Sequence Work Trim',
+            quantity: 10,
+            unit: 'meter',
+            ratePaise: CurrencyFormatter.rupeesToPaise(110),
+            lineTotalPaise: CurrencyFormatter.rupeesToPaise(1100),
+          ),
+        ],
+      ),
+      advancePaymentPaise: CurrencyFormatter.rupeesToPaise(1100),
+      paymentMethod: 'cash',
+    );
+
+    // DC-504: Kacha Maal Inward Challan (Unpaid, Today, ₹ 4,000)
+    await docRepo.createDocument(BusinessDocument(
+      docNumber: 'DC-504',
+      docType: 'challan',
+      tradeType: 'purchase',
+      partyId: p4,
+      docDate: todayStr,
+      subtotalPaise: CurrencyFormatter.rupeesToPaise(4000),
+      grandTotalPaise: CurrencyFormatter.rupeesToPaise(4000),
+      notes: 'Raw metallic zari yarn cones inward',
+      items: [
+        DocumentItem(
+          itemName: 'Metallic Zari Cone (Grade-A)',
+          quantity: 100,
+          unit: 'piece',
+          ratePaise: CurrencyFormatter.rupeesToPaise(40),
+          lineTotalPaise: CurrencyFormatter.rupeesToPaise(4000),
+        ),
+      ],
+    ));
+
+    // DC-505: Kacha Maal Inward Challan (Partial Bank paid ₹ 1,000 out of ₹ 2,500, 3 days ago)
+    await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'DC-505',
+        docType: 'challan',
+        tradeType: 'purchase',
+        partyId: p5,
+        docDate: threeDaysAgoStr,
+        subtotalPaise: CurrencyFormatter.rupeesToPaise(2500),
+        grandTotalPaise: CurrencyFormatter.rupeesToPaise(2500),
+        notes: 'Raw silk base bobbin rolls',
+        items: [
+          DocumentItem(
+            itemName: 'Raw Silk Bobbin Roll',
+            quantity: 50,
+            unit: 'piece',
+            ratePaise: CurrencyFormatter.rupeesToPaise(50),
+            lineTotalPaise: CurrencyFormatter.rupeesToPaise(2500),
+          ),
+        ],
+      ),
+      advancePaymentPaise: CurrencyFormatter.rupeesToPaise(1000),
+      paymentMethod: 'bank_transfer',
+    );
+
+    // -------------------------------------------------------------------------
+    // 4. BILLS & INVOICES: 5 Distinct Bills (Kaccha, Tax GST, Partial, Purchase, Converted)
+    // -------------------------------------------------------------------------
+    // KB-501: Kaccha Sale Bill (Unpaid, Today, ₹ 4,500)
+    await docRepo.createDocument(BusinessDocument(
+      docNumber: 'KB-501',
+      docType: 'kaccha_bill',
+      tradeType: 'sale',
+      partyId: p1,
+      docDate: todayStr,
+      dueDate: dueInTenDays,
+      subtotalPaise: CurrencyFormatter.rupeesToPaise(4500),
+      grandTotalPaise: CurrencyFormatter.rupeesToPaise(4500),
+      notes: 'Regular wholesale lot bill',
+      items: [
+        DocumentItem(
+          inventoryItemId: inv1,
+          itemName: 'Royal Gold Zari Border (2-Inch)',
+          quantity: 60,
+          unit: 'meter',
+          ratePaise: CurrencyFormatter.rupeesToPaise(75),
+          lineTotalPaise: CurrencyFormatter.rupeesToPaise(4500),
+        ),
+      ],
+    ));
+
+    // INV-502: Tax Invoice with 5% GST (Unpaid & Overdue, 6 days ago, ₹ 2,100)
+    await docRepo.createDocument(BusinessDocument(
+      docNumber: 'INV-502',
+      docType: 'tax_invoice',
+      tradeType: 'sale',
+      partyId: p2,
+      docDate: sixDaysAgoStr,
+      dueDate: overdueDueDate,
+      subtotalPaise: CurrencyFormatter.rupeesToPaise(2000),
+      taxPaise: CurrencyFormatter.rupeesToPaise(100),
+      grandTotalPaise: CurrencyFormatter.rupeesToPaise(2100),
+      notes: 'GST Tax Invoice 5%',
+      items: [
+        DocumentItem(
+          itemName: 'Designer Bridal Lace Mix',
+          quantity: 20,
+          unit: 'meter',
+          ratePaise: CurrencyFormatter.rupeesToPaise(100),
+          gstRatePercent: 5.0,
+          taxableAmountPaise: CurrencyFormatter.rupeesToPaise(2000),
+          lineTotalPaise: CurrencyFormatter.rupeesToPaise(2100),
+        ),
+      ],
+    ));
+
+    // KB-503: Kaccha Sale Bill (Partial Cash ₹ 1,400 out of ₹ 2,400, Today)
+    await docRepo.createDocument(
+      BusinessDocument(
+        docNumber: 'KB-503',
+        docType: 'kaccha_bill',
+        tradeType: 'sale',
+        partyId: p3,
+        docDate: todayStr,
+        dueDate: dueInTenDays,
+        subtotalPaise: CurrencyFormatter.rupeesToPaise(2400),
+        grandTotalPaise: CurrencyFormatter.rupeesToPaise(2400),
+        notes: 'Partial cash collected at delivery',
+        items: [
+          DocumentItem(
+            inventoryItemId: inv5,
+            itemName: 'Bridal Pearl Latkan Dori',
+            quantity: 16,
+            unit: 'piece',
+            ratePaise: CurrencyFormatter.rupeesToPaise(150),
+            lineTotalPaise: CurrencyFormatter.rupeesToPaise(2400),
+          ),
+        ],
+      ),
+      advancePaymentPaise: CurrencyFormatter.rupeesToPaise(1400),
+      paymentMethod: 'cash',
+    );
+
+    // PB-504: Purchase Bill from Supplier (Unpaid, 2 days ago, ₹ 5,000)
+    await docRepo.createDocument(BusinessDocument(
+      docNumber: 'PB-504',
+      docType: 'purchase_bill',
+      tradeType: 'purchase',
+      partyId: p4,
+      docDate: twoDaysAgoStr,
+      subtotalPaise: CurrencyFormatter.rupeesToPaise(5000),
+      grandTotalPaise: CurrencyFormatter.rupeesToPaise(5000),
+      notes: 'Raw silk thread monthly purchase bill',
+      items: [
+        DocumentItem(
+          itemName: 'Raw Silk Thread Box (20kg)',
+          quantity: 10,
+          unit: 'piece',
+          ratePaise: CurrencyFormatter.rupeesToPaise(500),
+          lineTotalPaise: CurrencyFormatter.rupeesToPaise(5000),
+        ),
+      ],
+    ));
+
+    // 5th Bill: Challan DC-500 converted cleanly to Paid Kaccha Bill (₹ 1,500)
+    final dc500Id = await docRepo.createDocument(BusinessDocument(
+      docNumber: 'DC-500',
+      docType: 'challan',
+      tradeType: 'sale',
+      partyId: p1,
+      docDate: threeDaysAgoStr,
+      subtotalPaise: CurrencyFormatter.rupeesToPaise(1500),
+      grandTotalPaise: CurrencyFormatter.rupeesToPaise(1500),
+      items: [
+        DocumentItem(
+          inventoryItemId: inv1,
+          itemName: 'Royal Gold Zari Border (2-Inch)',
+          quantity: 20,
+          unit: 'meter',
+          ratePaise: CurrencyFormatter.rupeesToPaise(75),
+          lineTotalPaise: CurrencyFormatter.rupeesToPaise(1500),
+        ),
+      ],
+    ));
+    await docRepo.convertChallanToInvoice(
+      challanId: dc500Id,
+      targetDocType: 'kaccha_bill',
+      advancePaymentPaise: CurrencyFormatter.rupeesToPaise(1500),
+      paymentMethod: 'cash',
+    );
+
+    // -------------------------------------------------------------------------
+    // 5. CASHBOOK TRANSACTIONS: 5+ Distinct Transaction Types & Modes
+    // (In addition to receipt/payment entries generated above)
+    // -------------------------------------------------------------------------
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: fourDaysAgoStr,
+      transactionType: 'owner_capital',
+      amountPaise: CurrencyFormatter.rupeesToPaise(10000),
+      paymentMethod: 'cash',
+      notes: 'Shop Galla Opening Capital',
+    ));
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: todayStr,
+      transactionType: 'other_income',
+      amountPaise: CurrencyFormatter.rupeesToPaise(500),
+      paymentMethod: 'cash',
+      notes: 'Cut-piece scrap lace cash sale',
+    ));
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: todayStr,
+      transactionType: 'expense',
+      amountPaise: CurrencyFormatter.rupeesToPaise(350),
+      paymentMethod: 'cash',
+      expenseCategory: 'चाय-नाश्ता (Tea/Snacks)',
+      notes: 'Tempo delivery + staff chai nasta',
+    ));
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: yesterdayStr,
+      transactionType: 'expense',
+      amountPaise: CurrencyFormatter.rupeesToPaise(650),
+      paymentMethod: 'upi',
+      expenseCategory: 'मशीन रिपेयर (Machine Maintenance)',
+      notes: 'Machine needle & oil maintenance',
+    ));
+    await txRepo.insertTransaction(BusinessTransaction(
+      transactionDate: yesterdayStr,
+      transactionType: 'cash_to_bank',
+      amountPaise: CurrencyFormatter.rupeesToPaise(2000),
+      paymentMethod: 'cash',
+      notes: 'Shop Cash deposited into Bank',
+    ));
+
+    // -------------------------------------------------------------------------
+    // 6. KARIGARS: 5 Distinct Workers (Monthly & Daily across 4 Machines)
+    // -------------------------------------------------------------------------
+    final w1 = await workerRepo.insertWorker(Worker(
+      name: 'Raju Solanki',
+      phone: '9825400001',
+      machineNumber: 'Machine 1',
+      wageType: 'monthly',
+      ratePaise: CurrencyFormatter.rupeesToPaise(18000),
+      notes: 'Senior Zari Loom Karigar',
+    ));
+    final w2 = await workerRepo.insertWorker(Worker(
+      name: 'Vikram Patel',
+      phone: '9825400002',
+      machineNumber: 'Machine 2',
+      wageType: 'monthly',
+      ratePaise: CurrencyFormatter.rupeesToPaise(16500),
+      notes: 'Gota Patti Operator',
+    ));
+    final w3 = await workerRepo.insertWorker(Worker(
+      name: 'Kishore Jadeja',
+      phone: '9825400003',
+      machineNumber: 'Machine 3',
+      wageType: 'daily',
+      ratePaise: CurrencyFormatter.rupeesToPaise(600),
+      notes: 'Sequence Loom Operator',
+    ));
+    final w4 = await workerRepo.insertWorker(Worker(
+      name: 'Nitin Parmar',
+      phone: '9825400004',
+      machineNumber: 'Multihead #1',
+      wageType: 'monthly',
+      ratePaise: CurrencyFormatter.rupeesToPaise(20000),
+      notes: 'Multihead Master Karigar',
+    ));
+    final w5 = await workerRepo.insertWorker(Worker(
+      name: 'Mahesh Ahir',
+      phone: '9825400005',
+      machineNumber: 'Machine 1',
+      wageType: 'daily',
+      ratePaise: CurrencyFormatter.rupeesToPaise(550),
+      notes: 'Crochet & Lace Helper',
+    ));
+
+    // -------------------------------------------------------------------------
+    // 7. ATTENDANCE (P / A / H) FOR ALL 5 KARIGARS TODAY + YESTERDAY
+    // -------------------------------------------------------------------------
+    for (final att in [
+      (workerId: w1, date: todayStr, status: 'present'),
+      (workerId: w2, date: todayStr, status: 'present'),
+      (workerId: w3, date: todayStr, status: 'half_day'),
+      (workerId: w4, date: todayStr, status: 'present'),
+      (workerId: w5, date: todayStr, status: 'absent'),
+      (workerId: w5, date: yesterdayStr, status: 'present'),
+    ]) {
+      await workerRepo.markAttendance(
+        workerId: att.workerId,
+        date: att.date,
+        status: att.status,
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. DAILY KATAI: 5 Distinct Katai Entries Across Machines & Units
+    // -------------------------------------------------------------------------
+    await workerRepo.insertKataiEntry(MachineKataiEntry(
+      date: todayStr,
+      machineNumber: 'Machine 1',
+      workerId: w1,
+      designCode: 'SM-ZARI-501',
+      quantity: 320,
+      unit: 'meter',
+      ratePaise: 0,
+      notes: 'Royal Gold Zari daily lot',
+    ));
+    await workerRepo.insertKataiEntry(MachineKataiEntry(
+      date: todayStr,
+      machineNumber: 'Machine 2',
+      workerId: w2,
+      designCode: 'SM-GOTA-502',
+      quantity: 285,
+      unit: 'meter',
+      ratePaise: 0,
+      notes: 'Gota Patti run',
+    ));
+    await workerRepo.insertKataiEntry(MachineKataiEntry(
+      date: todayStr,
+      machineNumber: 'Machine 3',
+      workerId: w3,
+      designCode: 'SM-SEQ-503',
+      quantity: 140,
+      unit: 'meter',
+      ratePaise: 0,
+      notes: 'Half day sequence run',
+    ));
+    await workerRepo.insertKataiEntry(MachineKataiEntry(
+      date: todayStr,
+      machineNumber: 'Multihead #1',
+      workerId: w4,
+      designCode: 'SM-LATK-505',
+      quantity: 195,
+      unit: 'piece',
+      ratePaise: 0,
+      notes: 'Bridal pearl latkan lot',
+    ));
+    await workerRepo.insertKataiEntry(MachineKataiEntry(
+      date: yesterdayStr,
+      machineNumber: 'Machine 1',
+      workerId: w5,
+      designCode: 'SM-CROC-504',
+      quantity: 260,
+      unit: 'than',
+      ratePaise: 0,
+      notes: 'Yesterday crochet than cutting',
+    ));
+
+    // -------------------------------------------------------------------------
+    // 9. KARIGAR PAYMENTS: 5 Distinct Payouts (Advance, Wage, Bonus)
+    // -------------------------------------------------------------------------
+    await workerRepo.recordPayment(WorkerPayment(
+      workerId: w1,
+      date: todayStr,
+      paymentType: 'advance',
+      amountPaise: CurrencyFormatter.rupeesToPaise(500),
+      paymentMethod: 'cash',
+      notes: 'Weekly kharcha advance',
+    ));
+    await workerRepo.recordPayment(WorkerPayment(
+      workerId: w2,
+      date: yesterdayStr,
+      paymentType: 'advance',
+      amountPaise: CurrencyFormatter.rupeesToPaise(700),
+      paymentMethod: 'upi',
+      referenceNo: 'UPI-K2-502',
+      notes: 'UPI kharcha payout',
+    ));
+    await workerRepo.recordPayment(WorkerPayment(
+      workerId: w3,
+      date: twoDaysAgoStr,
+      paymentType: 'wage_payout',
+      amountPaise: CurrencyFormatter.rupeesToPaise(1200),
+      paymentMethod: 'cash',
+      notes: '2 days daily hazri payout',
+    ));
+    await workerRepo.recordPayment(WorkerPayment(
+      workerId: w4,
+      date: todayStr,
+      paymentType: 'bonus',
+      amountPaise: CurrencyFormatter.rupeesToPaise(400),
+      paymentMethod: 'cash',
+      notes: 'Urgent order overtime bonus',
+    ));
+    await workerRepo.recordPayment(WorkerPayment(
+      workerId: w5,
+      date: threeDaysAgoStr,
+      paymentType: 'wage_payout',
+      amountPaise: CurrencyFormatter.rupeesToPaise(1100),
+      paymentMethod: 'upi',
+      notes: 'Daily wage settlement via UPI',
+    ));
+
+    final db = await dbHelper.database;
+    await dbHelper.repairAndSyncBalances(db);
+  }
 }

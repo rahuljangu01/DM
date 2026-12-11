@@ -497,7 +497,11 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
               ),
             ],
           ),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               // Present Pill
               _buildMetricBadge(
@@ -507,7 +511,6 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                 textColor: const Color(0xFF15803D),
                 dotColor: const Color(0xFF22C55E),
               ),
-              const SizedBox(width: 8),
               // Absent Pill
               _buildMetricBadge(
                 label: lang.tr(en: 'Absent', hi: 'अनुपस्थित'),
@@ -516,7 +519,6 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                 textColor: const Color(0xFFB91C1C),
                 dotColor: const Color(0xFFEF4444),
               ),
-              const SizedBox(width: 8),
               // Half Day Pill
               _buildMetricBadge(
                 label: lang.tr(en: 'Half Day', hi: 'आधा दिन'),
@@ -525,7 +527,6 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                 textColor: const Color(0xFFB45309),
                 dotColor: const Color(0xFFF59E0B),
               ),
-              const Spacer(),
               // Mark All Present Button
               ElevatedButton.icon(
                 icon: const Icon(Icons.done_all_rounded, size: 15),
@@ -663,12 +664,15 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                   // Call / WhatsApp quick actions if phone exists
                                   if (worker.phone != null && worker.phone!.isNotEmpty) ...[
                                     const SizedBox(height: 4),
-                                    Row(
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 2,
                                       children: [
                                         InkWell(
                                           onTap: () => _makePhoneCall(worker.phone),
                                           borderRadius: BorderRadius.circular(4),
                                           child: Row(
+                                            mainAxisSize: MainAxisSize.min,
                                             children: [
                                               const Icon(Icons.phone_rounded, size: 12, color: Color(0xFF2563EB)),
                                               const SizedBox(width: 3),
@@ -679,11 +683,11 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                                             ],
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
                                         InkWell(
                                           onTap: () => _openWhatsApp(worker.phone, worker.name),
                                           borderRadius: BorderRadius.circular(4),
                                           child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Icon(Icons.chat_rounded, size: 12, color: Color(0xFF16A34A)),
                                               SizedBox(width: 3),
@@ -1252,33 +1256,40 @@ class _WorkerManagementScreenState extends State<WorkerManagementScreen>
                             const SizedBox(height: 6),
                             const Divider(height: 1, color: Color(0xFFF1F5F9)),
                             const SizedBox(height: 6),
-                            // Bottom Row: Production Output
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(Icons.straighten_rounded, size: 16, color: Color(0xFF2563EB)),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '${entry.quantity} ${entry.unit}',
-                                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: Color(0xFF0F172A)),
+                            // Bottom Row: Katai Output
+                            SizedBox(
+                              width: double.infinity,
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.straighten_rounded, size: 16, color: Color(0xFF2563EB)),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${entry.quantity} ${entry.unit}',
+                                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: Color(0xFF0F172A)),
+                                      ),
+                                    ],
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEFF6FF),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: const Color(0xFFBFDBFE)),
                                     ),
-                                  ],
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEFF6FF),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                                    child: Text(
+                                      lang.tr(en: 'Monthly Base Worker', hi: 'मासिक पगार आधारित'),
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF1E40AF)),
+                                    ),
                                   ),
-                                  child: Text(
-                                    lang.tr(en: 'Monthly Base Worker', hi: 'मासिक पगार आधारित'),
-                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF1E40AF)),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                             if (entry.notes != null && entry.notes!.isNotEmpty) ...[
                               const SizedBox(height: 4),

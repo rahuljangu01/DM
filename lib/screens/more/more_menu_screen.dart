@@ -436,33 +436,45 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
             // Top Bar: Shop Name + Verified Badge + Language & Settings
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.35)),
-                  ),
+                Expanded(
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.workspace_premium_rounded, size: 14, color: Color(0xFFFDE047)),
-                      const SizedBox(width: 5),
-                      Text(
-                        _shopName,
-                        style: const TextStyle(
-                          color: Color(0xFFFDE047),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.6,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.workspace_premium_rounded, size: 14, color: Color(0xFFFDE047)),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  _shopName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFDE047),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF38BDF8)),
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
-                const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF38BDF8)),
-                const Spacer(),
+                const SizedBox(width: 8),
 
                 // Language Switcher Pill
                 GestureDetector(
@@ -739,12 +751,16 @@ class _MoreMenuScreenState extends State<MoreMenuScreen> {
           children: [
             Icon(icon, size: 16, color: iconColor),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Color(0xFFE2E8F0),
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFFE2E8F0),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],

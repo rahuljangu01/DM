@@ -215,11 +215,14 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
                       children: [
                         const Icon(Icons.calendar_month_rounded, size: 18, color: AppColors.primaryNavy),
                         const SizedBox(width: 8),
-                        Text(
-                          dateDisplay,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        Expanded(
+                          child: Text(
+                            dateDisplay,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 6),
                         Text(
                           lang.tr(en: 'Change', hi: 'बदलें'),
                           style: const TextStyle(color: AppColors.primaryNavy, fontSize: 12),
@@ -248,6 +251,7 @@ class _RecordKataiDialogState extends State<RecordKataiDialog> {
                 // Worker Selector
                 DropdownButtonFormField<int>(
                   initialValue: _selectedWorkerId,
+                  isExpanded: true,
                   decoration: InputDecoration(
                     labelText: '${lang.tr(en: 'Worker / Operator', hi: 'कारीगर / ऑपरेटर')} *',
                     prefixIcon: const Icon(Icons.person_outline_rounded),

@@ -571,28 +571,30 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
                     children: [
-                      Flexible(
-                        child: Text(
-                          tx.partyName ?? (tx.expenseCategory ?? tx.notes ?? (lang.isHindi ? 'व्यापारिक लेन-देन' : 'Transaction')),
-                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      Text(
+                        tx.partyName ?? (tx.expenseCategory ?? tx.notes ?? (lang.isHindi ? 'व्यापारिक लेन-देन' : 'Transaction')),
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: 6),
                       BadgeChip(label: typeLabel, type: badgeType),
                     ],
                   ),
                   const SizedBox(height: 3),
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 2,
                     children: [
                       Text(
                         DateFormatter.format(DateFormatter.parse(tx.transactionDate)),
                         style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                       ),
-                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
@@ -604,17 +606,13 @@ class _CashbookScreenState extends State<CashbookScreen> with SingleTickerProvid
                           style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
                         ),
                       ),
-                      if (tx.referenceNumber != null && tx.referenceNumber!.isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Ref: ${tx.referenceNumber}',
-                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                      if (tx.referenceNumber != null && tx.referenceNumber!.isNotEmpty)
+                        Text(
+                          'Ref: ${tx.referenceNumber}',
+                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ],
                     ],
                   ),
                   if (tx.notes != null && tx.notes!.trim().isNotEmpty) ...[

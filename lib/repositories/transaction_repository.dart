@@ -185,6 +185,9 @@ class TransactionRepository {
   static Map<String, double> calculateLiquidFromRows(List<Map<String, Object?>> txs) {
     int cashPaise = 0;
     int bankPaise = 0;
+    int inflowPaise = 0;
+    int outflowPaise = 0;
+    int expensesPaise = 0;
 
     for (final tx in txs) {
       final type = tx['transaction_type'] as String? ?? '';
@@ -196,6 +199,7 @@ class TransactionRepository {
         case 'customer_receipt':
         case 'other_income':
         case 'owner_capital':
+          inflowPaise += amount;
           if (isCashMethod) {
             cashPaise += amount;
           } else {
@@ -206,6 +210,8 @@ class TransactionRepository {
         case 'supplier_payment':
         case 'expense':
         case 'owner_withdrawal':
+          outflowPaise += amount;
+          if (type == 'expense') expensesPaise += amount;
           if (isCashMethod) {
             cashPaise -= amount;
           } else {
@@ -229,6 +235,9 @@ class TransactionRepository {
       'cash': cashPaise / 100.0,
       'bank': bankPaise / 100.0,
       'total': (cashPaise + bankPaise) / 100.0,
+      'inflow': inflowPaise / 100.0,
+      'outflow': outflowPaise / 100.0,
+      'expenses': expensesPaise / 100.0,
     };
   }
 

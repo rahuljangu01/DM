@@ -681,21 +681,27 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.account_balance_wallet_rounded, color: AppColors.primaryGold, size: 18),
-                      const SizedBox(width: 8),
-                      Text(
-                        lang.tr(en: 'NET SETTLEMENT / BALANCE', hi: 'कुल बाकी हिसाब पर्ची'),
-                        style: const TextStyle(
-                          color: AppColors.goldLight,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.account_balance_wallet_rounded, color: AppColors.primaryGold, size: 18),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            lang.tr(en: 'NET SETTLEMENT / BALANCE', hi: 'कुल बाकी हिसाब पर्ची'),
+                            style: const TextStyle(
+                              color: AppColors.goldLight,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
@@ -715,25 +721,27 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        netPayablePaise >= 0
-                            ? lang.tr(en: 'Net Payable to Worker', hi: 'कारीगर को देना बाकी')
-                            : lang.tr(en: 'Advance Receivable from Worker', hi: 'कारीगर से लेना बाकी (उठाव)'),
-                        style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        CurrencyFormatter.format(CurrencyFormatter.paiseToRupees(netPayablePaise.abs())),
-                        style: TextStyle(
-                          color: netPayablePaise >= 0 ? const Color(0xFF4ADE80) : const Color(0xFFF87171),
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          netPayablePaise >= 0
+                              ? lang.tr(en: 'Net Payable to Worker', hi: 'कारीगर को देना बाकी')
+                              : lang.tr(en: 'Advance Receivable from Worker', hi: 'कारीगर से लेना बाकी (उठाव)'),
+                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.w600),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          CurrencyFormatter.format(CurrencyFormatter.paiseToRupees(netPayablePaise.abs())),
+                          style: TextStyle(
+                            color: netPayablePaise >= 0 ? const Color(0xFF4ADE80) : const Color(0xFFF87171),
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -844,10 +852,14 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              lang.tr(en: 'Day-by-Day Production & Attendance', hi: 'दिनवार हाज़िरी व कटाई हिसाब'),
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A)),
+            Expanded(
+              child: Text(
+                lang.tr(en: 'Day-by-Day Katai & Attendance', hi: 'दिनवार हाज़िरी व कटाई हिसाब'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A)),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
+            const SizedBox(width: 8),
             Text(
               '${dayLogs.length} ${lang.tr(en: 'Days', hi: 'दिन')}',
               style: const TextStyle(color: Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w600),
@@ -1031,16 +1043,22 @@ class _KarigarReportScreenState extends State<KarigarReportScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.calendar_today_rounded, size: 13, color: AppColors.primaryNavy),
-                    const SizedBox(width: 6),
-                    Text(
-                      formattedDate,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
-                    ),
-                  ],
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today_rounded, size: 13, color: AppColors.primaryNavy),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          formattedDate,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(

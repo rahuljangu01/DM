@@ -652,18 +652,11 @@ class _BillsListScreenState extends State<BillsListScreen> with SingleTickerProv
                           overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            Text(
-                              doc.docNumber,
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
-                            ),
-                            const Text(' • ', style: TextStyle(color: Color(0xFF94A3B8))),
-                            Text(
-                              DateFormatter.format(DateFormatter.parse(doc.docDate)),
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                            ),
-                          ],
+                        Text(
+                          '${doc.docNumber} • ${DateFormatter.format(DateFormatter.parse(doc.docDate))}',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),

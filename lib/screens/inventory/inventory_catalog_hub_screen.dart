@@ -508,19 +508,20 @@ class _InventoryCatalogHubScreenState extends State<InventoryCatalogHubScreen>
                     ],
                   ),
                   const SizedBox(height: 3),
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 2,
                     children: [
                       Text(
                         '${lang.tr(en: "Rate:", hi: "दर:")} ${CurrencyFormatter.format(item.saleRateRupees)}/${item.unit}',
                         style: const TextStyle(fontSize: 11.5, color: Color(0xFF15803D), fontWeight: FontWeight.w700),
                       ),
-                      if (item.category != null && item.category!.isNotEmpty) ...[
-                        const SizedBox(width: 8),
+                      if (item.category != null && item.category!.isNotEmpty)
                         Text(
                           '• ${item.category}',
                           style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                         ),
-                      ],
                     ],
                   ),
                 ],

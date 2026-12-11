@@ -364,17 +364,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                         // Executive Hero Liquidity & Profit Overview Card
                         _buildExecutiveHeroCard(lang, privacy),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+
+                        // Transparent Cash & Hisab Breakdown (shows exactly where Total Cash came from)
+                        if (currentSummary.recentActivities.isNotEmpty) ...[
+                          _buildRecentTransactionsFeed(context, lang, privacy),
+                          const SizedBox(height: 16),
+                        ],
 
                         // Interactive Business Graph & Trend Analytics Card
                         _buildBusinessGraphCard(lang),
                         const SizedBox(height: 16),
-
-                        // Recent Activity Feed
-                        if (currentSummary.recentActivities.isNotEmpty) ...[
-                          _buildRecentTransactionsFeed(context, lang),
-                          const SizedBox(height: 16),
-                        ],
                       ],
                     ),
                   ),
@@ -959,6 +959,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ),
                             ),
+                            if (!privacy.isPrivacyMode && (currentSummary.todayInflow > 0 || currentSummary.todayOutflow > 0)) ...[
+                              const SizedBox(height: 3),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '${lang.isHindi ? "आया" : "In"} +${CurrencyFormatter.format(currentSummary.todayInflow)}  −  ${lang.isHindi ? "गया" : "Out"} ${CurrencyFormatter.format(currentSummary.todayOutflow)}  =  ${CurrencyFormatter.format(netLiquidFunds)}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF94A3B8),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -1280,18 +1295,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   const SizedBox(height: 10),
 
-                  // 5. Period Trading Flow Strip (बिक्री, जमा, भुगतान)
+                  // 5. Period Trading Flow Strip (बिक्री, जमा, भुगतान, खर्चा)
                   Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: Colors.white.withValues(alpha: 0.08), width: 0.8),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 10,
+                      runSpacing: 4,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(Icons.shopping_bag_outlined, size: 12, color: Color(0xFF93C5FD)),
                             const SizedBox(width: 4),
@@ -1302,6 +1321,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                         ),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(Icons.call_received_rounded, size: 12, color: Color(0xFF86EFAC)),
                             const SizedBox(width: 4),
@@ -1312,15 +1332,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                         ),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(Icons.call_made_rounded, size: 12, color: Color(0xFFFCA5A5)),
                             const SizedBox(width: 4),
                             Text(
-                              '${lang.isHindi ? "गया (खर्च):" : "Paid:"} ${CurrencyFormatter.formatWithPrivacy(currentSummary.todayPayments, isPrivacyMode: privacy.isPrivacyMode)}',
+                              '${lang.isHindi ? "दिया:" : "Paid:"} ${CurrencyFormatter.formatWithPrivacy(currentSummary.todayPayments, isPrivacyMode: privacy.isPrivacyMode)}',
                               style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 11, fontWeight: FontWeight.w700),
                             ),
                           ],
                         ),
+                        if (currentSummary.todayExpenses > 0)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.receipt_long_rounded, size: 12, color: Color(0xFFFDE047)),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${lang.isHindi ? "खर्चा:" : "Expenses:"} ${CurrencyFormatter.formatWithPrivacy(currentSummary.todayExpenses, isPrivacyMode: privacy.isPrivacyMode)}',
+                                style: const TextStyle(color: Color(0xFFFDE047), fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -1919,9 +1952,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // Recent Transactions Feed
-  Widget _buildRecentTransactionsFeed(BuildContext context, LanguageProvider lang) {
+  // Cash & Ledger Breakdown Feed (explains Total Cash directly on Dashboard)
+  Widget _buildRecentTransactionsFeed(BuildContext context, LanguageProvider lang, PrivacyProvider privacy) {
     final activities = currentSummary.recentActivities;
+    final netCash = currentSummary.cashBalance + currentSummary.bankBalance;
 
     return Card(
       color: Colors.white,
@@ -1938,26 +1972,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryNavy.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(6),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryNavy.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primaryNavy, size: 16),
                       ),
-                      child: const Icon(Icons.history_rounded, color: AppColors.primaryNavy, size: 16),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      lang.isHindi ? 'लेन-देन' : 'Transactions',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${lang.isHindi ? "नकद हिसाब विवरण" : "Cash Breakdown"} (${activities.length})',
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (!privacy.isPrivacyMode)
+                              Text(
+                                '${lang.isHindi ? "आया" : "In"} +${CurrencyFormatter.format(currentSummary.todayInflow)}  −  ${lang.isHindi ? "गया" : "Out"} ${CurrencyFormatter.format(currentSummary.todayOutflow)}  =  ${CurrencyFormatter.format(netCash)}',
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Text(
-                  '${activities.length} ${lang.isHindi ? "रिकॉर्ड" : "Records"}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w600),
+                TextButton(
+                  onPressed: _openCashbook,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    lang.isHindi ? 'पूरा कैशबुक →' : 'Cashbook →',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.secondaryNavy),
+                  ),
                 ),
               ],
             ),
@@ -2005,7 +2063,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            '${item.isCredit ? '+' : '-'} ₹${CurrencyFormatter.format(item.amount)}',
+                            privacy.isPrivacyMode
+                                ? '₹ •••••'
+                                : '${item.isCredit ? '+' : '-'} ${CurrencyFormatter.format(item.amount)}',
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,

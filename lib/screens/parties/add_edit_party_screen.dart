@@ -496,14 +496,17 @@ class _AddEditPartyScreenState extends State<AddEditPartyScreen> {
                         color: AppColors.secondaryNavy,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        _showMoreDetails
-                            ? (lang.isHindi ? 'कम विवरण दिखाएं ▴' : 'Show Less ▴')
-                            : (lang.isHindi ? 'पुराना हिसाब व नोट जोड़ें (वैकल्पिक)' : 'Add Opening Balance & Notes (Optional)'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.secondaryNavy,
+                      Flexible(
+                        child: Text(
+                          _showMoreDetails
+                              ? (lang.isHindi ? 'कम विवरण दिखाएं ▴' : 'Show Less ▴')
+                              : (lang.isHindi ? 'पुराना हिसाब व नोट जोड़ें (वैकल्पिक)' : 'Add Opening Balance & Notes (Optional)'),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.secondaryNavy,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],

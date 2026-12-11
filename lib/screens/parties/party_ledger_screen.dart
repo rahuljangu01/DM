@@ -567,8 +567,11 @@ Thank You! • DM Lace Surat
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.primaryGold.withValues(alpha: 0.3)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 8,
                     children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -593,6 +596,7 @@ Thank You! • DM Lace Surat
                         ],
                       ),
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
@@ -1253,22 +1257,27 @@ Thank You! • DM Lace Surat
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.local_shipping_rounded, size: 16, color: Color(0xFFD97706)),
-                  const SizedBox(width: 6),
-                  Text(
-                    lang.tr(
-                      en: 'Total Challan Account ($totalCount)',
-                      hi: 'कुल चालान हिसाब ($totalCount चालान)',
+              Flexible(
+                child: Row(
+                  children: [
+                    const Icon(Icons.local_shipping_rounded, size: 16, color: Color(0xFFD97706)),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        lang.tr(
+                          en: 'Total Challan Account ($totalCount)',
+                          hi: 'कुल चालान हिसाब ($totalCount चालान)',
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryNavy,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryNavy,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (totalCount > 0)
                 InkWell(

@@ -81,7 +81,12 @@ class _ConvertChallanDialogState extends State<ConvertChallanDialog> {
         children: [
           const Icon(Icons.transform_rounded, color: AppColors.primaryGold),
           const SizedBox(width: 8),
-          const Text('Convert Challan to Bill', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const Flexible(
+            child: Text(
+              'Convert Challan to Bill',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
         ],
       ),
       content: SingleChildScrollView(

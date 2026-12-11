@@ -6,6 +6,7 @@ import '../../core/localization/language_provider.dart';
 import '../../core/security/pin_service.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/database/database_tables.dart';
+import '../../core/database/sample_data_seeder.dart';
 import '../../widgets/confirmation_dialog.dart';
 import '../../widgets/dmlace_logo.dart';
 import '../pin_screen.dart';
@@ -687,41 +688,88 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildFreshStartTile(LanguageProvider lang) {
-    return ListTile(
-      leading: const Icon(Icons.delete_forever_rounded, color: AppColors.payableRed),
-      title: Text(
-        lang.tr(en: 'Fresh Start (Clear All Data)', hi: 'नया शुरू करें (सारा डेटा साफ़ करें)'),
-        style: const TextStyle(fontSize: 13.5, color: AppColors.payableRed, fontWeight: FontWeight.w800),
-      ),
-      subtitle: Text(
-        lang.tr(
-          en: 'Erase all local parties, bills & login to start completely fresh',
-          hi: 'नए सिरे से शुरुआत करने के लिए फ़ोन का सारा पुराना डेटा व खाता हटाएं',
-        ),
-        style: const TextStyle(fontSize: 11),
-      ),
-      onTap: () async {
-        final confirm = await ConfirmationDialog.show(
-          context: context,
-          title: lang.tr(en: 'Erase All Local Data?', hi: 'सारा पुराना डेटा साफ़ करें?'),
-          message: lang.tr(
-            en: 'This will wipe all parties, bills, catalog items, workers, and your saved login on this phone so you can sign up fresh.',
-            hi: 'इससे इस फ़ोन का सारा पुराना बहीखाता, बिल, पार्टियां, कारीगर और पुराना लॉगिन पूरी तरह हट जाएगा और नया साइन अप खुलेगा।',
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.auto_awesome_rounded, color: AppColors.primaryGold),
+          title: Text(
+            lang.tr(en: 'Load 5-Each Test Sample Data', hi: 'हर पेज में 5-5 सैंपल एंट्री भरें'),
+            style: const TextStyle(fontSize: 13.5, color: AppColors.primaryNavy, fontWeight: FontWeight.w800),
           ),
-          confirmText: lang.tr(en: 'Yes, Clear Everything', hi: 'हाँ, सब साफ़ करें'),
-          isDestructive: true,
-        );
-        if (confirm == true) {
-          await AuthService.logout();
-          await DatabaseHelper.instance.resetEverythingForFreshStart();
-          await PinService.disablePin();
-          if (!mounted) return;
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const AuthScreen(initialIsSignUp: true)),
-            (route) => false,
-          );
-        }
-      },
+          subtitle: Text(
+            lang.tr(
+              en: 'Adds 5 varied sample entries to Parties, Challans, Bills, Catalog, Cashbook & Karigars',
+              hi: 'टेस्ट करने के लिए पार्टी, चालान, बिल, कैटलॉग, कैशबुक व कारीगर में 5-5 सैंपल डेटा जोड़ेगा',
+            ),
+            style: const TextStyle(fontSize: 11),
+          ),
+          onTap: () async {
+            final confirm = await ConfirmationDialog.show(
+              context: context,
+              title: lang.tr(en: 'Load 5-Each Sample Data?', hi: '5-5 सैंपल एंट्री लोड करें?'),
+              message: lang.tr(
+                en: 'This will add 5 sample entries across Parties, Catalog, 2-Type Challans, Bills, Cashbook Expenses, Attendance, Katai, and Karigar Payouts without deleting your existing records.',
+                hi: 'यह आपका पुराना डेटा बिना हटाए हर सेक्शन में 5-5 सैंपल एंट्री जोड़ देगा।',
+              ),
+              confirmText: lang.tr(en: 'Add Sample Data', hi: 'डेटा जोड़ें'),
+            );
+            if (confirm == true) {
+              await SampleDataSeeder.seedFivePerModuleSampleData(wipeFirst: false);
+              widget.onDataReload?.call();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    lang.tr(
+                      en: '✅ 5-5 sample entries added across all modules!',
+                      hi: '✅ सभी पेजों में 5-5 सैंपल एंट्री जुड़ गई हैं!',
+                    ),
+                  ),
+                  backgroundColor: AppColors.primaryNavy,
+                ),
+              );
+            }
+          },
+        ),
+        const Divider(height: 1, indent: 56, color: Color(0xFFF1F5F9)),
+        ListTile(
+          leading: const Icon(Icons.delete_forever_rounded, color: AppColors.payableRed),
+          title: Text(
+            lang.tr(en: 'Fresh Start (Clear All Data)', hi: 'नया शुरू करें (सारा डेटा साफ़ करें)'),
+            style: const TextStyle(fontSize: 13.5, color: AppColors.payableRed, fontWeight: FontWeight.w800),
+          ),
+          subtitle: Text(
+            lang.tr(
+              en: 'Erase all local parties, bills & login to start completely fresh',
+              hi: 'नए सिरे से शुरुआत करने के लिए फ़ोन का सारा पुराना डेटा व खाता हटाएं',
+            ),
+            style: const TextStyle(fontSize: 11),
+          ),
+          onTap: () async {
+            final confirm = await ConfirmationDialog.show(
+              context: context,
+              title: lang.tr(en: 'Erase All Local Data?', hi: 'सारा पुराना डेटा साफ़ करें?'),
+              message: lang.tr(
+                en: 'This will wipe all parties, bills, catalog items, workers, and your saved login on this phone so you can sign up fresh.',
+                hi: 'इससे इस फ़ोन का सारा पुराना बहीखाता, बिल, पार्टियां, कारीगर और पुराना लॉगिन पूरी तरह हट जाएगा और नया साइन अप खुलेगा।',
+              ),
+              confirmText: lang.tr(en: 'Yes, Clear Everything', hi: 'हाँ, सब साफ़ करें'),
+              isDestructive: true,
+            );
+            if (confirm == true) {
+              await AuthService.logout();
+              await DatabaseHelper.instance.resetEverythingForFreshStart();
+              await PinService.disablePin();
+              if (!mounted) return;
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const AuthScreen(initialIsSignUp: true)),
+                (route) => false,
+              );
+            }
+          },
+        ),
+      ],
     );
   }
 
